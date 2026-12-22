@@ -41,6 +41,8 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `app.js`: all app logic (login, quizzes, tutor admin, question import)
 - `config.js`: Supabase URL and public key, **test project only**
 - `GUIDE.md`: setting up a new project from zero, for non-developers
+- `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
+  production, step by step, with a change log. **Keep it current** (see below)
 - `supabase/setup/`: **every** database change, run in number order (01 to 08)
   on an empty or existing project, each safe to re-run:
   - `01_tables_and_rules.sql`: tables, first access rules, helper functions
@@ -65,7 +67,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   by CSV with their original ids
 - `supabase/functions/create-student/`: Edge Function that creates students
 - `supabase/config.toml`: Supabase settings pushed with `npx supabase config push`
-  (only the declared ones: minimum password length 10)
+  (only the declared ones: minimum password length 10, email confirmation off)
 - `wordlist.js`: 1,295 EFF words for generated passwords (`genPw()`)
 - `docs/security-review.md`: who can do what, findings by severity
 - `scripts/test-security.mjs`: tests for the security-review fixes
@@ -119,3 +121,11 @@ test project only.
   existing one and be safe to re-run. Update `GUIDE.md` (step 2) and
   `99_check_rules.sql` with it. Never delete columns or data without asking.
 - Work and commit on `main` of William's fork. Never push to `thomas`.
+- **Every change that production needs goes into `docs/PRODUCTION-SETUP.md`
+  in the same commit**: a new or changed file in `supabase/setup/`, the Edge
+  Function, `supabase/config.toml` or a dashboard setting, a new file the site
+  needs, a step Thomas must do by hand, or a change to which files he should
+  take. Update the steps so they always describe the full procedure, add a
+  dated entry at the top of its change log saying what production must do,
+  and update "Last updated". Never write the live URL, key or project ID in
+  it: use `<live-ref>`.

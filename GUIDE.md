@@ -231,7 +231,7 @@ for f in supabase/setup/0*.sql; do
   npx supabase db query --remote=<ref> --yes -f "$f" || break
 done
 npx supabase functions deploy create-student --no-verify-jwt --use-api --remote=<ref>
-npx supabase config push --remote=<ref>    # minimum password length (supabase/config.toml)
+npx supabase config push --remote=<ref>    # password length 10, email confirmation off (supabase/config.toml)
 npx supabase db query --remote=<ref> --read-only -f supabase/setup/99_check_rules.sql
 ```
 

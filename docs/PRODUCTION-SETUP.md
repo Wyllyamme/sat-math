@@ -1,0 +1,273 @@
+# Putting this version into production
+
+**Who reads this:** Thomas, or an AI agent working for Thomas in **his**
+repository, with access to **his** live Supabase project. It says how to
+bring the live site up to the version in William's fork, in a safe order.
+
+**Who maintains it:** William's fork. Every change to the database, the Edge
+Function, Supabase settings or anything production needs is added to the
+change log at the end, with what production has to do for it. A step that is
+not in this file is not needed.
+
+Last updated: 2026-12-22.
+
+---
+
+## 0. Ground rules for the agent
+
+1. **Get Thomas's explicit OK** before every step marked **[LIVE]**. They
+   change the live database, the live function or the live site, which real
+   students use. Read-only steps are marked **[READ]**.
+2. **Back up first** (step 3). Do not start the migration without a backup
+   Thomas can find again.
+3. **Do it in one sitting, at a quiet time.** Between step 5 (database) and
+   step 8 (new site) the old site stops working: the database no longer
+   sends it answers, and students can no longer create accounts or save
+   attempts through it. Tell students beforehand. Plan about an hour.
+4. **Never put a secret anywhere.** The site needs only the project URL and
+   the publishable (anon) key. Never paste the service role key, a database
+   password or a student's password into a file, a commit, a log or a chat.
+5. **Never run the scripts in `scripts/` against production.** They create
+   and delete test students and send bursts of attempts. They refuse to run
+   on any project but William's test project anyway.
+6. **Stop and report** if anything in this file does not match what you find
+   (an error, a column that is not listed, a check that fails). Do not
+   improvise a fix on the live database.
+
+## 1. What changes for users
+
+- Answers and solutions never reach a student's browser before they submit;
+  grading happens in the database.
+- Nobody can create an account by themselves. Students are created by the
+  tutor through the `create-student` Edge Function.
+- Passwords need at least 10 characters when set or changed. **Existing
+  passwords keep working**, even if shorter.
+- Question images move from the public `figures/` folder of the site to a
+  private Supabase Storage bucket, read through links that expire after
+  5 minutes. A student only sees images of quizzes opened for them.
+- A password reset by the tutor signs that student out everywhere.
+- Roles can no longer be changed through the site or the API.
+
+Details: `docs/security-review.md`.
+
+## 2. Bring the files over (in Thomas's repository)
+
+Take **only** these paths from William's fork (`main`), for example with
+`git fetch <fork> && git checkout <fork>/main -- <paths>`:
+
+```
+app.js
+index.html
+wordlist.js
+GUIDE.md
+docs/PRODUCTION-SETUP.md
+docs/security-review.md
+supabase/setup/
+supabase/extras/
+supabase/functions/create-student/
+supabase/config.toml
+```
+
+Do **not** take these. They are William's development safeguards and
+point to his test project:
+
+| Path | Why not |
+| --- | --- |
+| `config.js` | Has William's **test** project. Keep Thomas's own (live URL and publishable key) |
+| `CLAUDE.md` | Rules for William's copy: it forbids touching the live project, which is exactly the job here. Thomas's repo keeps or writes its own |
+| `.claude/settings.json`, `scripts/claude-guard.sh`, `scripts/check-safe.sh`, `.githooks/` | Block every action on the live project |
+| `setup-sat-math.sh` | Sets up William's development copy |
+| `scripts/*.mjs` | Test and seed scripts for the test project only |
+
+Do not commit or push yet: the new `app.js` must go live only in step 8.
+
+If Thomas's repo has a `supabase/schema.sql` or
+`supabase/migration_2026_10.sql`, leave them: the files in `supabase/setup/`
+replace them, and are written to run on top of what they created.
+
+## 3. Back up **[READ]**
+
+Make a copy of the live database that Thomas keeps **outside the repository**
+(it contains student data: never commit it, never upload it anywhere).
+
+- With the Supabase CLI (signed in as Thomas, `<live-ref>` = his project's
+  reference ID). It asks for the database password, which Thomas types himself:
+  ```bash
+  npx supabase db dump --remote=<live-ref> -f <outside-repo>/live-schema.sql
+  npx supabase db dump --remote=<live-ref> --data-only -f <outside-repo>/live-data.sql
+  ```
+- Or, if the CLI cannot dump: Supabase dashboard > **Database** > **Backups**
+  (paid plans), or **Table Editor** > each table > **Export to CSV**
+  (`profiles`, `questions`, `quizzes`, `access`, `attempts`, `settings`).
+
+Also keep a copy of the current live `app.js` (it is in git history anyway),
+and of the `figures/` folder with every image (needed in step 6).
+
+## 4. Look before changing anything **[READ]**
+
+In the SQL Editor of the live project (or `npx supabase db query
+--remote=<live-ref> --read-only -f <file>`):
+
+1. Run `supabase/setup/99_check_rules.sql`. Many rows will be `false`: that is
+   the state before the migration. Keep the output to compare later.
+2. List the columns of `questions`:
+   ```sql
+   select column_name, data_type from information_schema.columns
+    where table_schema = 'public' and table_name = 'questions' order by ordinal_position;
+   ```
+   Step 5 moves `correct`, `answer`, `steps`, `tip` and `methods` into the
+   tutor-only table `question_keys` and removes them from `questions`.
+   **If there is any other column that holds an answer, a solution or a hint**
+   (Thomas's migration is not in the fork, so this is possible): stop and tell
+   Thomas and William. Students would still be able to read it.
+3. Count tutors; it must be exactly 1:
+   ```sql
+   select count(*) from public.profiles where role = 'tutor';
+   ```
+4. See how images are referenced:
+   ```sql
+   select image from public.questions where image is not null limit 20;
+   select count(*) from public.questions where image is not null or choice_images is not null;
+   ```
+   Note the form of the paths (for example `figures/abc.png`). Step 6 keeps
+   exactly these paths.
+5. Check `LOGIN_DOMAIN` in Thomas's `config.js`. If it is not
+   `eleves.satmath.app`, step 7 needs one extra setting.
+
+## 5. Update the database **[LIVE]**
+
+Run every file in `supabase/setup/`, **01 to 08, in number order**, one at a
+time. Each must succeed before the next. In the SQL Editor: paste, Run, expect
+"Success". Or:
+
+```bash
+for f in supabase/setup/0*.sql; do
+  npx supabase db query --remote=<live-ref> --yes -f "$f" || break
+done
+```
+
+Notes:
+
+- Nothing is deleted except the five answer columns of `questions`, and only
+  after file 06 has copied them into `question_keys` and checked that every
+  question has its row (otherwise it stops and changes nothing).
+- Existing rows of `attempts` get a `results` column filled from their
+  answers.
+- File 03 sees that a tutor exists and closes the "first tutor" sign-up for
+  good.
+- If a file fails: stop. Do not run the next ones. Every file is safe to run
+  again once the cause is fixed. Report the error.
+
+## 6. Move the images to private storage **[LIVE]**
+
+File 05 created the private bucket `figures`. Every image must be uploaded
+into it **at exactly the path stored in the questions** (step 4.4), because
+the access rules match the stored path:
+
+- If `questions.image` holds `figures/abc.png`, upload the file as
+  `figures/abc.png` inside the bucket `figures`.
+- Dashboard: **Storage** > bucket **figures** > upload the folder `figures`
+  (keeps the folder name) so paths match.
+- Only PNG, JPEG and WebP up to 2 MB are accepted. Report any other file
+  (for example SVG or GIF) instead of changing the bucket's limits.
+- **Never make the bucket public.**
+
+Then check that no question points to a missing image:
+
+```sql
+select q.id, q.image from public.questions q
+ where q.image is not null
+   and not exists (select 1 from storage.objects o where o.bucket_id = 'figures' and o.name = q.image);
+select q.id, p.path from public.questions q
+ cross join lateral jsonb_array_elements_text(
+   case when jsonb_typeof(q.choice_images) = 'array' then q.choice_images else '[]'::jsonb end) p(path)
+ where not exists (select 1 from storage.objects o where o.bucket_id = 'figures' and o.name = p.path);
+```
+
+Both must return no rows.
+
+## 7. Deploy the function and the settings **[LIVE]**
+
+```bash
+npx supabase functions deploy create-student --no-verify-jwt --use-api --remote=<live-ref>
+npx supabase config push --remote=<live-ref>
+```
+
+- `config push` changes only what `supabase/config.toml` declares (see
+  its comments): minimum password length 10, email confirmation off.
+  Preview first with `npx supabase config diff --remote=<live-ref>`.
+- Without the CLI: follow `GUIDE.md` steps 3 and 5 in the dashboard.
+- If `LOGIN_DOMAIN` (step 4.5) is not `eleves.satmath.app`: Thomas adds an
+  Edge Function secret `LOGIN_DOMAIN` with the same value (dashboard > Edge
+  Functions > Secrets). Supabase provides the function's other values
+  itself: add no key.
+
+## 8. Publish the new site **[LIVE]**
+
+1. In Thomas's repo, make sure `config.js` is still **his** (live URL and
+   publishable key).
+2. Remove the public `figures/` folder from the site (the images are now in
+   private storage): `git rm -r figures`. The images stay in git history.
+   Removing them from history is a separate step for Thomas alone, which is
+   not covered here.
+3. Commit the files from step 2 with this removal, and push to his `main`.
+   GitHub Pages publishes within a minute or two.
+4. Supabase > **Authentication** > **Sign In / Providers**: turn **Allow new
+   users to sign up** OFF. Not before step 8.3: the old site creates
+   students through public sign-up.
+
+## 9. Check **[READ]**
+
+1. Run `supabase/setup/99_check_rules.sql` again. **Every row must say
+   `ok = true`.** Report any `false` row with its `item`, `expected` and
+   `actual`.
+2. Thomas tries the site himself (the agent does not sign in as anyone):
+   - sign in as the tutor; questions, answers and images show in the bank;
+   - create a test student (e.g. `test-check`, a generated password), open a
+     quiz for it;
+   - in a private window, sign in as that student, take the quiz, submit,
+     see the score and the solutions; images show;
+   - as the tutor, see that attempt; then delete the test student.
+3. Report the result to Thomas.
+
+## If something goes wrong
+
+- **Before step 8:** the old site is still the one online. Stop, report,
+  and either fix the cause and continue, or restore the backup of step 3.
+- **After step 8:** the old `app.js` does not work with the new database
+  (the answers moved). Going back means restoring the database backup
+  **and** publishing the old `app.js` together. Prefer fixing forward;
+  ask William.
+- A student cannot sign in: existing passwords keep working. If one was
+  forgotten, the tutor resets it in the site (new rule: 10+ characters).
+
+---
+
+## Change log
+
+Newest first. Each entry says what changed in the fork and what production
+must do. Steps above always describe the full current procedure; this list
+says what is new since an earlier run.
+
+### 2026-12-22: first production procedure
+
+Everything since Thomas's last live version, all covered by steps 2 to 9:
+
+- **Database** (`supabase/setup/01` to `08`): sign-up closed except
+  through the function (03), service role can read profiles (04), private
+  image bucket and rules (05), answers hidden and grading in the database
+  with size and rate limits (06), 10-character resets that sign the student
+  out (07), roles locked and permissions tightened (08). `01` and `02`
+  replace `schema.sql` and Thomas's `migration_2026_10.sql` and never undo
+  the later files when run again.
+- **Edge Function** `create-student`: new; creates students.
+- **Supabase settings** (`supabase/config.toml`): minimum password length
+  10, email confirmation off. "Allow new users to sign up" off (dashboard).
+- **Site** (`app.js`, `index.html`, `wordlist.js`): uses the function,
+  `submit_attempt`, `attempt_solutions` and signed image links; generated
+  passwords (four words and two digits); 10-character minimum.
+- **Images**: from the public `figures/` folder to the private bucket.
+- **Check**: `supabase/setup/99_check_rules.sql` (67 checks).
+- Tested on William's test project and on a brand-new empty project: all
+  setup files, the function, and every test pass; running the files a
+  second time changes nothing.
