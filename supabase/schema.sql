@@ -1,7 +1,11 @@
 -- =====================================================================
 --  SAT Math — schéma Supabase
 --  À coller en entier dans Supabase > SQL Editor > New query > Run.
---  Peut être relancé sans risque (il ne supprime aucune donnée).
+--  Peut être relancé sans risque : il ne supprime aucune donnée et ne remplace
+--  plus les fonctions ni les règles d'accès déjà installées (il crée seulement
+--  ce qui manque). Les versions à jour sont dans les fichiers 2026-12-22_*.sql,
+--  à lancer ensuite, dans l'ordre de CLAUDE.md. Re-running this file never
+--  downgrades them: it only creates what is missing.
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -101,7 +105,13 @@ grant execute on function public.tutor_exists() to anon, authenticated;
 -- Création automatique du profil à chaque nouveau compte.
 -- Le tout premier compte qui demande le rôle tuteur le reçoit ; tous les
 -- autres comptes sont élèves (sans aucun quiz ouvert par défaut).
-create or replace function public.handle_new_user()
+-- Version de départ, créée seulement si elle n'existe pas encore :
+-- 2026-12-22_close_public_signup.sql la remplace (inscription publique fermée).
+do $do$
+begin
+  if to_regprocedure('public.handle_new_user()') is null then
+    execute $f$
+create function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles (id, name, username, role)
@@ -117,6 +127,9 @@ begin
   );
   return new;
 end $$;
+    $f$;
+  end if;
+end $do$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -124,11 +137,17 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- Le tuteur change le mot de passe d'un élève
-create or replace function public.set_student_password(student uuid, new_password text)
+-- Version de départ, créée seulement si elle n'existe pas encore :
+-- 2026-12-22_password_min_10.sql la remplace.
+do $do$
+begin
+  if to_regprocedure('public.set_student_password(uuid,text)') is null then
+    execute $f$
+create function public.set_student_password(student uuid, new_password text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not public.is_tutor() then raise exception 'Réservé au tuteur'; end if;
-  if length(new_password) < 6 then raise exception 'Mot de passe trop court (6 caractères minimum)'; end if;
+  if length(coalesce(new_password, '')) < 10 then raise exception 'Mot de passe trop court (10 caractères minimum)'; end if;
   if not exists (select 1 from public.profiles where id = student and role = 'student') then
     raise exception 'Élève introuvable';
   end if;
@@ -137,6 +156,9 @@ begin
          updated_at = now()
    where id = student;
 end $$;
+    $f$;
+  end if;
+end $do$;
 grant execute on function public.set_student_password(uuid, text) to authenticated;
 
 -- Le tuteur supprime un élève (compte + résultats)
@@ -178,50 +200,44 @@ alter table public.access    enable row level security;
 alter table public.attempts  enable row level security;
 alter table public.settings  enable row level security;
 
--- profiles
-drop policy if exists profiles_read  on public.profiles;
-drop policy if exists profiles_write on public.profiles;
-create policy profiles_read  on public.profiles for select using (id = auth.uid() or public.is_tutor());
-create policy profiles_write on public.profiles for update using (public.is_tutor()) with check (public.is_tutor());
+-- Règles d'accès : créées seulement si elles manquent. Les fichiers
+-- 2026-12-22_*.sql les modifient (par exemple « to authenticated ») et un
+-- nouveau passage de ce fichier ne doit pas les remettre à l'ancienne version.
+-- Policies are created only if missing, so a re-run never downgrades them.
+do $do$
+declare
+  p record;
+begin
+  for p in
+    select * from (values
+      ('profiles',  'profiles_read',   $q$create policy profiles_read  on public.profiles for select to authenticated using (id = auth.uid() or public.is_tutor())$q$),
+      ('profiles',  'profiles_write',  $q$create policy profiles_write on public.profiles for update to authenticated using (public.is_tutor()) with check (public.is_tutor())$q$),
+      -- quizzes : l'élève ne voit que les quiz qui lui sont ouverts
+      ('quizzes',   'quizzes_read',    $q$create policy quizzes_read on public.quizzes for select to authenticated using (public.is_tutor() or exists (select 1 from public.access a where a.quiz_id = quizzes.id and a.student_id = auth.uid()))$q$),
+      ('quizzes',   'quizzes_write',   $q$create policy quizzes_write on public.quizzes for all to authenticated using (public.is_tutor()) with check (public.is_tutor())$q$),
+      -- questions : l'élève ne voit que les questions de ses quiz ouverts
+      ('questions', 'questions_read',  $q$create policy questions_read on public.questions for select to authenticated using (public.is_tutor() or exists (select 1 from public.access a join public.quizzes q on q.id = a.quiz_id where a.student_id = auth.uid() and questions.id = any (q.question_ids)))$q$),
+      ('questions', 'questions_write', $q$create policy questions_write on public.questions for all to authenticated using (public.is_tutor()) with check (public.is_tutor())$q$),
+      -- access
+      ('access',    'access_read',     $q$create policy access_read  on public.access for select to authenticated using (student_id = auth.uid() or public.is_tutor())$q$),
+      ('access',    'access_write',    $q$create policy access_write on public.access for all to authenticated using (public.is_tutor()) with check (public.is_tutor())$q$),
+      -- attempts : l'élève lit les siennes ; le tuteur voit tout et peut supprimer
+      ('attempts',  'attempts_read',   $q$create policy attempts_read   on public.attempts for select to authenticated using (student_id = auth.uid() or public.is_tutor())$q$),
+      ('attempts',  'attempts_delete', $q$create policy attempts_delete on public.attempts for delete to authenticated using (public.is_tutor())$q$),
+      -- settings
+      ('settings',  'settings_read',   $q$create policy settings_read  on public.settings for select to authenticated using (auth.uid() is not null)$q$),
+      ('settings',  'settings_write',  $q$create policy settings_write on public.settings for update to authenticated using (public.is_tutor()) with check (public.is_tutor())$q$)
+    ) as t(tbl, pol, ddl)
+  loop
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = p.tbl and policyname = p.pol) then
+      execute p.ddl;
+    end if;
+  end loop;
 
--- quizzes : l'élève ne voit que les quiz qui lui sont ouverts
-drop policy if exists quizzes_read  on public.quizzes;
-drop policy if exists quizzes_write on public.quizzes;
-create policy quizzes_read on public.quizzes for select using (
-  public.is_tutor()
-  or exists (select 1 from public.access a where a.quiz_id = quizzes.id and a.student_id = auth.uid())
-);
-create policy quizzes_write on public.quizzes for all using (public.is_tutor()) with check (public.is_tutor());
-
--- questions : l'élève ne voit que les questions de ses quiz ouverts
-drop policy if exists questions_read  on public.questions;
-drop policy if exists questions_write on public.questions;
-create policy questions_read on public.questions for select using (
-  public.is_tutor()
-  or exists (
-    select 1 from public.access a
-      join public.quizzes q on q.id = a.quiz_id
-     where a.student_id = auth.uid() and questions.id = any (q.question_ids)
-  )
-);
-create policy questions_write on public.questions for all using (public.is_tutor()) with check (public.is_tutor());
-
--- access
-drop policy if exists access_read  on public.access;
-drop policy if exists access_write on public.access;
-create policy access_read  on public.access for select using (student_id = auth.uid() or public.is_tutor());
-create policy access_write on public.access for all using (public.is_tutor()) with check (public.is_tutor());
-
--- attempts : l'élève lit et ajoute les siennes ; le tuteur voit tout
-drop policy if exists attempts_read   on public.attempts;
-drop policy if exists attempts_insert on public.attempts;
-drop policy if exists attempts_delete on public.attempts;
-create policy attempts_read   on public.attempts for select using (student_id = auth.uid() or public.is_tutor());
-create policy attempts_insert on public.attempts for insert with check (student_id = auth.uid());
-create policy attempts_delete on public.attempts for delete using (public.is_tutor());
-
--- settings
-drop policy if exists settings_read  on public.settings;
-drop policy if exists settings_write on public.settings;
-create policy settings_read  on public.settings for select using (auth.uid() is not null);
-create policy settings_write on public.settings for update using (public.is_tutor()) with check (public.is_tutor());
+  -- Ancienne règle : l'élève enregistrait lui-même sa tentative (et son score).
+  -- Seulement tant que submit_attempt (2026-12-22_hide_answers.sql) n'existe pas.
+  if to_regprocedure('public.submit_attempt(bigint,text,bigint[],jsonb,jsonb,boolean)') is null
+     and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'attempts' and policyname = 'attempts_insert') then
+    execute $q$create policy attempts_insert on public.attempts for insert to authenticated with check (student_id = auth.uid())$q$;
+  end if;
+end $do$;

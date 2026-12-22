@@ -82,6 +82,8 @@ try {
   }
   r = await createStudent(tutorToken, { ...student, username: "Bad Name!" });
   check("invalid username is refused (400)", r.status === 400, r);
+  r = await createStudent(tutorToken, { ...student, username: `test-${stamp}-short`, password: "short-9ch" });
+  check("password under 10 characters is refused (400)", r.status === 400 && r.body.code === "bad_password", r);
 
   // 3. Student
   const studentToken = await signIn(student.username, student.password);

@@ -12,7 +12,7 @@ because anyone holding that key could otherwise create an account.
    - checks the caller's access token (401 if signed out);
    - checks in `profiles` that the caller is the tutor (403 otherwise);
    - checks the input (400): name up to 80 characters, username matching
-     `slug()` in `app.js` (`a-z 0-9 . _ -`), password 6 to 72 characters;
+     `slug()` in `app.js` (`a-z 0-9 . _ -`), password 10 to 72 characters;
    - refuses a username already in `profiles` (409, `code: "username_taken"`);
    - writes a one-time ticket in `signup_tickets` (login address + random
      secret; only the service role can write it);

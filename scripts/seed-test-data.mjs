@@ -2,17 +2,18 @@
 // three quizzes and a test student. TEST PROJECT ONLY. Safe to run again.
 //
 // Usage (bash):
-//   TUTOR_USERNAME=admin TUTOR_PASSWORD='...' node scripts/seed-test-data.mjs
+//   TUTOR_USERNAME=admin TUTOR_PASSWORD='...' STUDENT_PASSWORD='...' node scripts/seed-test-data.mjs
+// STUDENT_PASSWORD (10+ characters) becomes test-student's password. It is
+// never printed or saved anywhere by this script.
 //
 // Creates (or refreshes):
 //   * 7 original questions (cb_id TEST-1 ... TEST-7), with answers in question_keys
 //   * quizzes "[Test] A" and "[Test] B", opened for the student, and
 //     "[Test] C (locked)", not opened, so the tests can try a locked question
-//   * the student "test-student", created through the create-student function;
-//     a new random password is set and printed on every run
+//   * the student "test-student", created through the create-student function,
+//     with STUDENT_PASSWORD as its password
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
 import path from "node:path";
 
 const TEST_PROJECT_REFS = ["wasdzigsabcpgyqjubio"];
@@ -29,9 +30,13 @@ if (!ref || !TEST_PROJECT_REFS.includes(ref)) {
   console.error(`STOP: config.js points to "${BASE}", which is not a listed test project.`);
   process.exit(1);
 }
-const { TUTOR_USERNAME, TUTOR_PASSWORD } = process.env;
+const { TUTOR_USERNAME, TUTOR_PASSWORD, STUDENT_PASSWORD } = process.env;
 if (!TUTOR_USERNAME || !TUTOR_PASSWORD) {
   console.error("Set TUTOR_USERNAME and TUTOR_PASSWORD (your TEST tutor account).");
+  process.exit(1);
+}
+if (!STUDENT_PASSWORD || STUDENT_PASSWORD.length < 10) {
+  console.error("Set STUDENT_PASSWORD (10+ characters) for test-student.");
   process.exit(1);
 }
 
@@ -110,7 +115,7 @@ const quizzes = await api("rest/v1/quizzes", { method: "POST", body: [
 console.log(`Quizzes: ${quizzes.map((z) => z.title).join(", ")}.`);
 
 // 3. The test student, through the create-student function (public sign-up is closed)
-const password = "Test-" + randomBytes(6).toString("base64url");
+const password = STUDENT_PASSWORD;
 let student = (await api(`rest/v1/profiles?username=eq.${STUDENT.username}&select=id`))[0];
 if (!student) {
   const r = await fetch(`${BASE}/functions/v1/create-student`, {
@@ -130,4 +135,4 @@ await api("rest/v1/access?on_conflict=student_id,quiz_id", {
   method: "POST", prefer: "resolution=ignore-duplicates,return=minimal",
   body: quizzes.filter((z) => !/locked/.test(z.title)).map((z) => ({ student_id: student.id, quiz_id: z.id })),
 });
-console.log(`Student: ${STUDENT.username} / ${password}  (quizzes A and B open, C locked)`);
+console.log(`Student: ${STUDENT.username}, password set from STUDENT_PASSWORD (quizzes A and B open, C locked).`);

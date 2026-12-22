@@ -1,0 +1,11 @@
+# Supabase project settings kept in the repo.
+# `npx supabase config push --remote=<ref>` pushes ONLY the settings declared
+# below; every other setting of the project is left as it is.
+# Preview first with `npx supabase config diff --remote=<ref>`.
+project_id = "sat-math"
+
+[auth]
+# Same minimum as the site (PW_MIN in app.js), the create-student function and
+# set_student_password: Supabase's own sign-up and password-change endpoints
+# refuse shorter passwords too. Existing passwords still sign in.
+minimum_password_length = 10

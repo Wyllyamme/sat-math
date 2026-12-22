@@ -8,7 +8,11 @@
 --     secret) that only it can write, and passes the same secret in the new
 --     account's user metadata. The ticket must match and be under 5 minutes
 --     old, and is used up; or
---   * it is the very first tutor (asks for role 'tutor' and no tutor exists).
+--   * it is the very first tutor: asks for role 'tutor', no tutor exists AND
+--     no tutor ever existed (settings.tutor_created). Once a tutor has been
+--     created this door stays closed, even if that tutor is later removed.
+--     To appoint a new tutor then, the project owner sets profiles.role in
+--     the SQL Editor.
 -- Anything else (a visitor calling signUp with the public key) is refused.
 -- Existing accounts are not touched.
 --
@@ -27,7 +31,13 @@ revoke all on public.signup_tickets from anon, authenticated;
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.signup_tickets to service_role;
 
--- 2. The sign-up rule.
+-- 2. "A tutor has been created": closes the first-tutor door for good.
+alter table public.settings add column if not exists tutor_created boolean not null default false;
+update public.settings
+   set tutor_created = true
+ where not tutor_created and exists (select 1 from public.profiles where role = 'tutor');
+
+-- 3. The sign-up rule.
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -45,7 +55,8 @@ begin
   if not ticket_ok and wants_tutor then
     -- one first-tutor sign-up at a time, so two cannot both become tutor
     perform pg_advisory_xact_lock(hashtext('satm_first_tutor'));
-    first_tutor := not exists (select 1 from public.profiles where role = 'tutor');
+    first_tutor := not exists (select 1 from public.profiles where role = 'tutor')
+               and not coalesce((select s.tutor_created from public.settings s where s.id = 1), false);
   end if;
 
   if not ticket_ok and not first_tutor then
@@ -59,6 +70,9 @@ begin
     lower(split_part(new.email, '@', 1)),
     case when first_tutor then 'tutor' else 'student' end
   );
+  if first_tutor then
+    update public.settings set tutor_created = true where id = 1;
+  end if;
   return new;
 end $$;
 

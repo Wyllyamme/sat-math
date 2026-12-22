@@ -65,6 +65,9 @@ const MIXED_TYPES='Mixed types';
 const stemText=q=>(q.stem||'').replace(/\{\{img\}\}/g,' [figure] ').replace(/<[^>]+>/g,' ').replace(/\$/g,'');
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const slug=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9._-]/g,'');
+/* Every password set anywhere (tutor, students, resets) needs at least this many characters.
+   Existing shorter passwords still sign in: length is only checked when a password is set. */
+const PW_MIN=10;
 const toEmail=u=>u.includes('@')?u.trim().toLowerCase():slug(u)+'@'+DOMAIN;
 
 function toNum(v){
@@ -397,7 +400,7 @@ VIEWS.setup=()=>`<div class="card" style="max-width:480px;margin:0 auto">
   <p class="tiny muted">This page only appears once, while no tutor exists. Every account created afterwards is a student account.</p>
   <label class="fld"><span class="lb">Display name</span><input type="text" id="tn" value="${esc(CONF.TUTOR_NAME||'')}"></label>
   <label class="fld"><span class="lb">Username (used to sign in)</span><input type="text" id="tu" autocapitalize="none" placeholder="thomas"></label>
-  <label class="fld"><span class="lb">Password (8+ characters)</span><input type="password" id="tp1" autocomplete="new-password"></label>
+  <label class="fld"><span class="lb">Password (${PW_MIN}+ characters)</span><input type="password" id="tp1" autocomplete="new-password"></label>
   <label class="fld"><span class="lb">Repeat password</span><input type="password" id="tp2" autocomplete="new-password"></label>
   <div id="terr" class="tiny" style="color:var(--red);min-height:19px;font-weight:600"></div>
   <button class="btn go wide" id="tbtn" onclick="doSetup()">Create tutor account</button></div>`;
@@ -405,7 +408,7 @@ async function doSetup(){
   const name=$('tn').value.trim(),u=slug($('tu').value),p1=$('tp1').value,p2=$('tp2').value;
   const err=m=>{$('terr').textContent=m;};
   if(!name||!u)return err('Name and username are required.');
-  if(p1.length<8)return err('Use at least 8 characters.');
+  if(p1.length<PW_MIN)return err(`Use at least ${PW_MIN} characters.`);
   if(p1!==p2)return err('The two passwords differ.');
   busy($('tbtn'),true,'Creating…');
   const {data,error}=await sb.auth.signUp({email:toEmail(u),password:p1,options:{data:{name,role:'tutor'}}});
@@ -419,7 +422,7 @@ async function doSetup(){
 
 function changeMyPassword(){
   modal(`<h3 style="font-size:21px;margin-bottom:16px">Change my password</h3>
-    <label class="fld"><span class="lb">New password (6+ characters)</span><input type="password" id="np1" autocomplete="new-password"></label>
+    <label class="fld"><span class="lb">New password (${PW_MIN}+ characters)</span><input type="password" id="np1" autocomplete="new-password"></label>
     <label class="fld"><span class="lb">Repeat</span><input type="password" id="np2" autocomplete="new-password"></label>
     <div id="nperr" class="tiny" style="color:var(--red);min-height:19px;font-weight:600"></div>
     <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" onclick="closeModal()">Cancel</button>
@@ -427,7 +430,7 @@ function changeMyPassword(){
 }
 async function saveMyPassword(){
   const a=$('np1').value,b=$('np2').value;
-  if(a.length<6){$('nperr').textContent='At least 6 characters.';return;}
+  if(a.length<PW_MIN){$('nperr').textContent=`At least ${PW_MIN} characters.`;return;}
   if(a!==b){$('nperr').textContent='The two passwords differ.';return;}
   busy($('npbtn'),true);
   const {error}=await sb.auth.updateUser({password:a});
@@ -895,13 +898,24 @@ function aStudents(){
       <button class="btn go sm" onclick="addStudent()">Add student</button></div>
     <div class="stack">${cards}</div>`;
 }
-const WORDS=['maple','tiger','comet','delta','orbit','pixel','lemon','river','cedar','sigma','prism','vector','falcon','ember','quartz','lotus'];
-const genPw=()=>WORDS[Math.floor(Math.random()*WORDS.length)]+'-'+(10+Math.floor(Math.random()*90))+WORDS[Math.floor(Math.random()*WORDS.length)].slice(0,3);
+/* Generated passwords: 4 random words from wordlist.js (1,295 words) and 2
+   digits, drawn with crypto.getRandomValues (about 48 bits), e.g.
+   "acorn-blot-crust-dove07". Never logged or stored: shown once to the tutor. */
+function randInt(n){                             // uniform 0..n-1, no modulo bias
+  const lim=Math.floor(0x100000000/n)*n,b=new Uint32Array(1);
+  do{crypto.getRandomValues(b);}while(b[0]>=lim);
+  return b[0]%n;
+}
+function genPw(){
+  const W=window.SAT_WORDS||[];
+  if(W.length<1000)throw new Error('Password word list missing: is wordlist.js loaded?');
+  return [0,1,2,3].map(()=>W[randInt(W.length)]).join('-')+String(randInt(100)).padStart(2,'0');
+}
 function addStudent(){
   modal(`<h3 style="font-size:21px;margin-bottom:16px">Add a student</h3>
     <label class="fld"><span class="lb">First name</span><input type="text" id="sName" oninput="$('sUser').value=slug(this.value)"></label>
     <label class="fld"><span class="lb">Username (what they type to sign in)</span><input type="text" id="sUser" autocapitalize="none"></label>
-    <label class="fld"><span class="lb">Password (6+ characters)</span><input type="text" id="sPw" value="${genPw()}"></label>
+    <label class="fld"><span class="lb">Password (${PW_MIN}+ characters)</span><input type="text" id="sPw" value="${genPw()}"></label>
     <div id="serr" class="tiny" style="color:var(--red);min-height:19px;font-weight:600"></div>
     <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" onclick="closeModal()">Cancel</button>
       <button class="btn go sm" id="sbtn" onclick="createStudent()">Create</button></div>`);
@@ -911,7 +925,7 @@ async function createStudent(){
   const name=$('sName').value.trim(),user=slug($('sUser').value),pw=$('sPw').value.trim();
   const err=m=>{$('serr').textContent=m;};
   if(!name||!user)return err('Name and username are required.');
-  if(pw.length<6)return err('Password: at least 6 characters.');
+  if(pw.length<PW_MIN)return err(`Password: at least ${PW_MIN} characters.`);
   busy($('sbtn'),true,'Creating…');
   // The create-student Edge Function checks that we are the tutor, then
   // creates the account with the admin API (public sign-up is closed).
@@ -946,14 +960,14 @@ async function tglMix(id,node){
 function resetPw(id){
   const s=D.students.find(x=>x.id===id);
   modal(`<h3 style="font-size:21px;margin-bottom:16px">New password for ${esc(s.name)}</h3>
-    <label class="fld"><span class="lb">Password (6+ characters)</span><input type="text" id="rpw" value="${genPw()}"></label>
+    <label class="fld"><span class="lb">Password (${PW_MIN}+ characters)</span><input type="text" id="rpw" value="${genPw()}"></label>
     <div id="rerr" class="tiny" style="color:var(--red);min-height:19px;font-weight:600"></div>
     <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" onclick="closeModal()">Cancel</button>
       <button class="btn go sm" id="rbtn" onclick="doResetPw('${id}')">Save</button></div>`);
 }
 async function doResetPw(id){
   const pw=$('rpw').value.trim();
-  if(pw.length<6){$('rerr').textContent='At least 6 characters.';return;}
+  if(pw.length<PW_MIN){$('rerr').textContent=`At least ${PW_MIN} characters.`;return;}
   busy($('rbtn'),true);
   const {error}=await sb.rpc('set_student_password',{student:id,new_password:pw});
   if(error){busy($('rbtn'),false);$('rerr').textContent=errMsg(error);return;}

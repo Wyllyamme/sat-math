@@ -45,8 +45,23 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `supabase/2026-12-22_close_public_signup.sql`: closes public sign-up (re-run after `schema.sql`)
 - `supabase/2026-12-22_service_role_grants.sql`: lets the Edge Function read `profiles`
 - `supabase/functions/create-student/`: Edge Function that creates students
+- `supabase/2026-12-22_password_min_10.sql`: 10-character minimum for password resets
+- `wordlist.js`: 1,295 EFF words for generated passwords (`genPw()`)
+- `supabase/2026-12-22_hardening.sql`: role changes blocked, function permissions,
+  access rules for signed-in users only
+- `supabase/config.toml`: Supabase settings pushed with `npx supabase config push`
+  (only the declared ones: minimum password length 10)
+- `scripts/test-security.mjs`: tests for the security-review fixes
+- SQL order on a new project: `schema.sql`, `dev_migration.sql`,
+  `2026-12-22_close_public_signup.sql`, `2026-12-22_service_role_grants.sql`,
+  `2026-12-22_figures_storage.sql`, `2026-12-22_hide_answers.sql`,
+  `2026-12-22_password_min_10.sql`, `2026-12-22_hardening.sql`; then
+  `check_live_rules.sql` must show no failed row. Re-running any of them is safe
+- `docs/security-review.md`: who can do what, findings by severity
+- `supabase/check_live_rules.sql`: read-only check that a project's rules match the
+  files; update it whenever a SQL file changes the rules
 - `scripts/seed-test-data.mjs`: original test questions, three `[Test]` quizzes and
-  `test-student` (test project only; prints a new password each run)
+  `test-student` (test project only; its password comes from `STUDENT_PASSWORD`)
 - `supabase/2026-12-22_hide_answers.sql`: answers and solutions in `question_keys`
   (tutor only), grading in the database (`submit_attempt`), solutions after
   submission (`attempt_solutions`). Re-run after `schema.sql` or
@@ -72,6 +87,14 @@ Students submit through `submit_attempt`, which grades in the database; review
 pages get solutions from `attempt_solutions`. Use `attemptOk()` in `app.js`, not
 `isRight()`, for a student's results. Never add a policy that lets students read
 `question_keys` or insert into `attempts` directly.
+
+## Passwords
+
+At least 10 characters wherever a password is set (`PW_MIN` in `app.js`, the
+create-student function, `set_student_password`). Generated passwords use
+`crypto.getRandomValues`, never `Math.random`. Never log, print, save or commit
+a password, including test passwords: scripts read them from environment
+variables.
 
 ## Student accounts
 

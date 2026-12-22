@@ -14,6 +14,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const LOGIN_DOMAIN = Deno.env.get("LOGIN_DOMAIN") ?? "eleves.satmath.app";
 // Same characters as slug() in app.js
 const USERNAME_RE = /^[a-z0-9._-]{1,40}$/;
+// Same as PW_MIN in app.js and set_student_password in SQL
+const PW_MIN = 10;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -72,8 +74,8 @@ Deno.serve(async (req) => {
   if (!USERNAME_RE.test(username)) {
     return reply(400, { code: "bad_username", error: "Username: lowercase letters, digits, . _ - only." });
   }
-  if (password.length < 6 || password.length > 72) {
-    return reply(400, { code: "bad_password", error: "Password: 6 to 72 characters." });
+  if (password.length < PW_MIN || password.length > 72) {
+    return reply(400, { code: "bad_password", error: `Password: ${PW_MIN} to 72 characters.` });
   }
 
   // 4. Refuse a username that is already used.

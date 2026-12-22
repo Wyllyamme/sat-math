@@ -31,7 +31,7 @@ alter table public.question_keys enable row level security;
 revoke all on public.question_keys from anon;
 grant select, insert, update, delete on public.question_keys to authenticated;
 drop policy if exists question_keys_tutor on public.question_keys;
-create policy question_keys_tutor on public.question_keys for all
+create policy question_keys_tutor on public.question_keys for all to authenticated
   using (public.is_tutor()) with check (public.is_tutor());
 
 -- Copy existing answers, then drop the old columns (only if they still exist).
@@ -231,6 +231,9 @@ grant execute on function public.attempt_solutions(bigint) to authenticated;
 -- 5. Submit: check, grade, save, return the attempt and its solutions.
 --    Receives a quiz ID and/or question IDs, answers, flags and timed.
 --    The score is always computed here: there is no way to send one.
+--    Limits: answers and flags keep only the attempt's own questions,
+--    answers at most 32 kB and flags 8 kB, at most 20 attempts per student
+--    in 10 minutes.
 -- ---------------------------------------------------------------------
 create or replace function public.submit_attempt(
   p_quiz_id bigint, p_title text, p_question_ids bigint[],
@@ -258,6 +261,17 @@ begin
   end if;
   if p_answers is not null and jsonb_typeof(p_answers) <> 'object' then raise exception 'Bad answers.'; end if;
   if p_flags   is not null and jsonb_typeof(p_flags)   <> 'object' then raise exception 'Bad flags.';   end if;
+  if octet_length(coalesce(p_answers, '{}'::jsonb)::text) > 32768 then raise exception 'Answers are too long.'; end if;
+  if octet_length(coalesce(p_flags,   '{}'::jsonb)::text) > 8192  then raise exception 'Too many flags.'; end if;
+  if (select count(*) from public.attempts
+       where student_id = uid and created_at > now() - interval '10 minutes') >= 20 then
+    raise exception 'Too many submissions in a short time. Wait a few minutes and try again.';
+  end if;
+  -- Keep only answers and flags for this attempt's questions.
+  p_answers := coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(coalesce(p_answers, '{}'::jsonb)) e
+                          where e.key in (select x::text from unnest(ids) x)), '{}'::jsonb);
+  p_flags   := coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(coalesce(p_flags, '{}'::jsonb)) e
+                          where e.key in (select x::text from unnest(ids) x)), '{}'::jsonb);
 
   -- Every question must belong to a quiz opened for this student.
   if exists (
