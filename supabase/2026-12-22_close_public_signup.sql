@@ -1,28 +1,54 @@
 -- FOR YOUR OWN TEST PROJECT FIRST. Run after schema.sql and dev_migration.sql.
--- Run it again whenever you re-run schema.sql, which would undo it.
+-- Run it again whenever you re-run schema.sql, which would undo it. Safe to run again.
 --
 -- Closes public sign-up at the database level, even if "Allow new users to
 -- sign up" is still on in Supabase. A new account is accepted only if:
---   * it was made by the create-student Edge Function (app_metadata.created_by
---     is set; a public sign-up cannot set app_metadata), or
+--   * the create-student Edge Function made it: just before creating the
+--     account, the function writes a one-time ticket (login address + random
+--     secret) that only it can write, and passes the same secret in the new
+--     account's user metadata. The ticket must match and be under 5 minutes
+--     old, and is used up; or
 --   * it is the very first tutor (asks for role 'tutor' and no tutor exists).
 -- Anything else (a visitor calling signUp with the public key) is refused.
 -- Existing accounts are not touched.
+--
+-- Why a ticket and not app_metadata: Supabase's admin API writes app_metadata
+-- in a second step, after this trigger has already run.
 
+-- 1. One-time tickets: nobody but the service role can read or write them.
+create table if not exists public.signup_tickets (
+  email      text primary key,
+  secret     uuid not null,
+  created_by uuid not null,
+  created_at timestamptz not null default now()
+);
+alter table public.signup_tickets enable row level security;   -- no policies: closed to the API
+revoke all on public.signup_tickets from anon, authenticated;
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.signup_tickets to service_role;
+
+-- 2. The sign-up rule.
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  made_by_tutor boolean := coalesce(new.raw_app_meta_data->>'created_by', '') <> '';
-  wants_tutor   boolean := coalesce(new.raw_user_meta_data->>'role', '') = 'tutor';
-  first_tutor   boolean := false;
+  ticket_ok   boolean := false;
+  wants_tutor boolean := coalesce(new.raw_user_meta_data->>'role', '') = 'tutor';
+  first_tutor boolean := false;
 begin
-  if not made_by_tutor and wants_tutor then
+  delete from public.signup_tickets t
+   where t.email = lower(new.email)
+     and t.secret::text = coalesce(new.raw_user_meta_data->>'signup_ticket', '')
+     and t.created_at > now() - interval '5 minutes'
+  returning true into ticket_ok;
+  ticket_ok := coalesce(ticket_ok, false);
+
+  if not ticket_ok and wants_tutor then
     -- one first-tutor sign-up at a time, so two cannot both become tutor
     perform pg_advisory_xact_lock(hashtext('satm_first_tutor'));
     first_tutor := not exists (select 1 from public.profiles where role = 'tutor');
   end if;
 
-  if not made_by_tutor and not first_tutor then
+  if not ticket_ok and not first_tutor then
     raise exception 'Public sign-up is closed: ask your tutor for an account.';
   end if;
 
@@ -35,3 +61,6 @@ begin
   );
   return new;
 end $$;
+
+-- Old tickets are harmless (5-minute limit) but need not pile up.
+delete from public.signup_tickets where created_at < now() - interval '1 day';

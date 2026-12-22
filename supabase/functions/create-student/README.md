@@ -14,12 +14,15 @@ because anyone holding that key could otherwise create an account.
    - checks the input (400): name up to 80 characters, username matching
      `slug()` in `app.js` (`a-z 0-9 . _ -`), password 6 to 72 characters;
    - refuses a username already in `profiles` (409, `code: "username_taken"`);
+   - writes a one-time ticket in `signup_tickets` (login address + random
+     secret; only the service role can write it);
    - creates the account with `auth.admin.createUser`, already confirmed, with
-     `app_metadata.created_by` set to the tutor's id.
+     the same secret in its user metadata.
 3. The trigger in `supabase/2026-12-22_close_public_signup.sql` accepts a new
-   account only if `app_metadata.created_by` is set (only the admin API can set
-   it) or if it is the very first tutor. Everything else is refused, even if the
+   account only with a matching ticket under 5 minutes old (and uses it up), or
+   if it is the very first tutor. Everything else is refused, even if the
    Supabase "Allow new users to sign up" setting is on.
+   (Not `app_metadata`: the admin API writes it after the trigger has run.)
 
 ## Secrets
 
@@ -44,12 +47,14 @@ up" briefly, create the tutor, then turn it off again.
 Each step that reaches a hosted project needs William's OK. Never deploy to,
 or run SQL on, the live project (see CLAUDE.md rules 1 and 7).
 
-1. William runs `supabase/2026-12-22_close_public_signup.sql` in the SQL
-   Editor. Re-run it whenever `schema.sql` is re-run, which would undo it.
+1. Run `supabase/2026-12-22_close_public_signup.sql` and
+   `supabase/2026-12-22_service_role_grants.sql` (the function reads `profiles`
+   with the service role, which needs that grant). Re-run them whenever
+   `schema.sql` is re-run.
 2. William signs in to the CLI: `npx supabase login` (opens the browser).
 3. Deploy:
    ```bash
-   npx supabase functions deploy create-student --no-verify-jwt --use-api --project-ref wasdzigsabcpgyqjubio
+   npx supabase functions deploy create-student --no-verify-jwt --use-api --remote=wasdzigsabcpgyqjubio
    ```
    - `--no-verify-jwt`: the function checks the token itself; the built-in
      check does not always work with `sb_publishable_` keys.
@@ -84,4 +89,6 @@ It deletes every account it created (through `delete_student`).
 
 ## Status
 
-As of 2026-12-22: code written, not yet deployed or tested on the test project.
+As of 2026-12-22: deployed to the test project `wasdzigsabcpgyqjubio`; all 8
+tests pass. Not deployed to the live project. "Allow new users to sign up" is
+still on in the test project (the trigger refuses public sign-ups anyway).

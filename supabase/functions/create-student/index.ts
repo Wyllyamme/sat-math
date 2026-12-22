@@ -82,17 +82,26 @@ Deno.serve(async (req) => {
   if (takenError) return reply(500, { code: "profile_lookup_failed", error: takenError.message });
   if (taken) return reply(409, { code: "username_taken", error: "This username is already taken." });
 
-  // 5. Create the account, already confirmed so the student can sign in now.
-  //    app_metadata cannot be set by a public sign-up: the database trigger
-  //    uses created_by to accept only accounts made here.
+  // 5. Write a one-time ticket (only the service role can), then create the
+  //    account with the same secret. The database trigger accepts a new
+  //    account only with a matching ticket: public sign-up stays closed.
+  const email = `${username}@${LOGIN_DOMAIN}`;
+  const secret = crypto.randomUUID();
+  const { error: ticketError } = await admin.from("signup_tickets").upsert(
+    { email, secret, created_by: caller.id, created_at: new Date().toISOString() },
+    { onConflict: "email" },
+  );
+  if (ticketError) return reply(500, { code: "ticket_failed", error: ticketError.message });
+
   const { data: created, error: createError } = await admin.auth.admin.createUser({
-    email: `${username}@${LOGIN_DOMAIN}`,
+    email,
     password,
     email_confirm: true,
-    user_metadata: { name },
+    user_metadata: { name, signup_ticket: secret },
     app_metadata: { created_by: caller.id },
   });
   if (createError || !created?.user) {
+    await admin.from("signup_tickets").delete().eq("email", email);
     const msg = createError?.message ?? "Unknown error";
     if ((createError as { code?: string } | null)?.code === "email_exists" || /already|exists/i.test(msg)) {
       return reply(409, { code: "username_taken", error: "This username is already taken." });

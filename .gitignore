@@ -1,2 +1,5 @@
 # Exports of question data: keep them off GitHub
 *.csv
+
+# Supabase CLI cache
+supabase/.temp/

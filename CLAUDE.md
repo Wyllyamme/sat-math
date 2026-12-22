@@ -43,7 +43,10 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `supabase/schema.sql`: tables and access rules
 - `supabase/dev_migration.sql`: extra columns for the test project
 - `supabase/2026-12-22_close_public_signup.sql`: closes public sign-up (re-run after `schema.sql`)
+- `supabase/2026-12-22_service_role_grants.sql`: lets the Edge Function read `profiles`
 - `supabase/functions/create-student/`: Edge Function that creates students
+- `scripts/seed-test-data.mjs`: original test questions, three `[Test]` quizzes and
+  `test-student` (test project only; prints a new password each run)
 - `supabase/2026-12-22_hide_answers.sql`: answers and solutions in `question_keys`
   (tutor only), grading in the database (`submit_attempt`), solutions after
   submission (`attempt_solutions`). Re-run after `schema.sql` or
