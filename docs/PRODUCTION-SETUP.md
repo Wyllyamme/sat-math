@@ -297,6 +297,15 @@ Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
 
+### 2026-12-23: production is live on this version
+
+- William ran `docs/GO-LIVE-COMMANDS.md` steps 1 to 9 on the live project
+  (step 3, the backup, was skipped: Docker could not run on that computer,
+  so there is no copy of the database from before the migration). All eight setup files succeeded; 380 PNG images
+  uploaded, none missing; `99_check_rules.sql`: every row `ok = true`.
+- From now on, production changes follow the change log: run only what an
+  entry newer than this one asks for. Start weekly backups (`BACKUP.md`).
+
 ### 2026-12-22: image upload without the tutor password
 
 - `scripts/upload-figure-packs.mjs --via-cli`: reads the questions and
