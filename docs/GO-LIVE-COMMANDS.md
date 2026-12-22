@@ -13,7 +13,9 @@ Placeholders, never written into any file:
 - `<LIVE_REF>`: the live project's reference ID (Supabase > **sat-math** >
   Project Settings > General > Project ID).
 - `<THOMAS_REPO_URL>`: the clone address of Thomas's GitHub repository.
-- The tutor's username and password: typed when asked.
+- The tutor's password is needed only for the final check on the site
+  (step 9): Thomas types it himself. The images go up with **your** Supabase
+  sign-in (`npx supabase login`), not the tutor's.
 
 Every step that changes something is marked **[CHANGES LIVE]**. If any command
 prints an error or a check fails: **stop**, keep the output, and do not run
@@ -100,13 +102,10 @@ Compare `inventory-before.csv` with "Known state" in
 `docs/PRODUCTION-SETUP.md` step 4 (or send it to William). Stop if it differs.
 Many `false` rows in `check-before.csv` are normal at this point.
 
-Then the image inventory (reads only):
+Then the image inventory (reads only, with your Supabase sign-in):
 
 ```bash
-read -p "Tutor username: " TUTOR_USERNAME
-read -s -p "Tutor password: " TUTOR_PASSWORD; echo
-export TUTOR_USERNAME TUTOR_PASSWORD
-node scripts/upload-figure-packs.mjs --project-ref=$LIVE_REF
+node scripts/upload-figure-packs.mjs --project-ref=$LIVE_REF --via-cli
 ```
 
 It must show **0** for "Same key, different image" and **0** for "Used but
@@ -129,11 +128,13 @@ Every file must succeed. If one fails, do not go on: keep the message.
 ## 6. Upload the images **[CHANGES LIVE]**
 
 ```bash
-node scripts/upload-figure-packs.mjs --project-ref=$LIVE_REF --upload
+node scripts/upload-figure-packs.mjs --project-ref=$LIVE_REF --via-cli --upload
 npx supabase db query --remote=$LIVE_REF --read-only -o csv -f supabase/extras/missing_images.sql
 ```
 
-The upload must end with "Failed: 0". The query must return no rows, except
+About 7 seconds per image, 4 at a time: roughly 10 minutes for 330 images.
+If it stops halfway, run the same command again: images already uploaded are
+kept and skipped. The upload must end with "Failed: 0". The query must return no rows, except
 keys the inventory listed as "In no pack" (those were already missing on the
 old site).
 
@@ -176,11 +177,11 @@ Then in Supabase > **Authentication** > **Sign In / Providers**: turn
 ```bash
 cd "$WORK/thomas-site"
 npx supabase db query --remote=$LIVE_REF --read-only -o csv -f supabase/setup/99_check_rules.sql | head -20
-unset TUTOR_PASSWORD
 ```
 
 The `ok` column of the first rows must say `true` (failed rows come first,
-so one `true` at the top means all are). Then on the live site:
+so one `true` at the top means all are). Then on the live site, with
+**Thomas** typing the tutor password:
 
 - [ ] Sign in as the tutor: questions, answers and images show in the bank.
 - [ ] Create a test student `test-golive` (generated password), open one quiz.

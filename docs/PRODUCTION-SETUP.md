@@ -204,9 +204,10 @@ each image under its key.
    to bucket `figures`, object name = the key (no folder, no extension),
    content type = the type of the data URL: `scripts/upload-figure-packs.mjs`
    does this (without `--upload` it only makes the inventory of step 6.1;
-   `supabase/extras/missing_images.sql` then lists what is missing). It uses
-   Thomas's **tutor sign-in** (the storage rules let the tutor upload); never
-   the service role key. The tutor's password is
+   `supabase/extras/missing_images.sql` then lists what is missing). It signs
+   in either as Thomas's **tutor** (the storage rules let the tutor upload) or,
+   with `--via-cli`, with the Supabase account of a project member
+   (`npx supabase login`); never the service role key. The tutor's password is
    typed when asked or read from an environment variable, never saved.
    Upload with `upsert: false`, so a mistake cannot overwrite an image.
    Keep the decoded images in memory or in a temporary folder **outside the
@@ -295,6 +296,15 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-22: image upload without the tutor password
+
+- `scripts/upload-figure-packs.mjs --via-cli`: reads the questions and
+  uploads with the operator's own Supabase sign-in (a project member), one
+  upload per image, 4 at a time, skipping images already there. Tested end to
+  end on the test project.
+- `docs/GO-LIVE-COMMANDS.md` steps 4 and 6 use it; the tutor password is only
+  needed for the final check on the site (step 9).
 
 ### 2026-12-22: go-live commands
 
