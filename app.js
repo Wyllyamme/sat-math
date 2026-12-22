@@ -97,22 +97,61 @@ function isRight(q,given){
   if(given===undefined||given===null)return false;
   return q.type==='mcq'?Number(given)===q.correct:sprCorrect(given,q.answer);
 }
-/* ---------- figures: one JSON pack per skill in figures/, loaded on demand ---------- */
-const FIGS={};
-function figPack(sk){
-  if(!FIGS[sk])FIGS[sk]=fetch('figures/'+encodeURIComponent(sk)+'.json').then(r=>r.ok?r.json():{}).catch(()=>{delete FIGS[sk];return {};});
-  return FIGS[sk];
+/* ---------- figures: private Storage bucket, short-lived signed URLs ----------
+   A figure's key is its path in the "figures" bucket (e.g. q/<uuid>.png).
+   Storage signs a URL only if the rules in supabase/2026-12-22_figures_storage.sql
+   allow it: tutor = every image, student = images of their opened quizzes. */
+const FIG_BUCKET='figures',FIG_TTL=300;          // signed URLs live 5 minutes
+const FIG_TYPES={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'},FIG_MAX=2*1024*1024;
+const FIGURL=new Map();                          // key -> {url, exp}
+const figImg=(q,key,cls)=>`<img class="${cls}" data-fig="${esc(key)}" alt="Figure">`;
+async function signFigs(keys){
+  const now=Date.now();
+  const need=[...new Set(keys)].filter(k=>{const c=FIGURL.get(k);return !c||c.exp<now+60e3;});
+  if(need.length){
+    const {data,error}=await sb.storage.from(FIG_BUCKET).createSignedUrls(need,FIG_TTL);
+    if(!error)(data||[]).forEach(d=>{if(d&&d.signedUrl&&!d.error)FIGURL.set(d.path,{url:d.signedUrl,exp:now+FIG_TTL*1000});});
+  }
+  return keys.map(k=>(FIGURL.get(k)||{}).url||null);
 }
-const figImg=(q,key,cls)=>`<img class="${cls}" data-fig="${esc(key)}" data-sk="${esc(q.skill)}" alt="Figure">`;
 function loadFigs(root){
-  (root||document).querySelectorAll('img[data-fig]:not([src])').forEach(el=>{
-    figPack(el.dataset.sk).then(m=>{
-      const src=m[el.dataset.fig];
-      if(!src){el.outerHTML='<span class="figmiss">Figure not available</span>';return;}
-      el.onload=()=>{el.style.width=Math.round(el.naturalWidth/(el.classList.contains('cfig')?1.5:1.9))+'px';};
-      el.src=src;
-    });
-  });
+  const els=[...(root||document).querySelectorAll('img[data-fig]:not([src])')];
+  if(!els.length||!sb)return;
+  signFigs(els.map(el=>el.dataset.fig)).then(urls=>els.forEach((el,i)=>{
+    if(!urls[i]){el.outerHTML='<span class="figmiss">Figure not available</span>';return;}
+    el.onload=()=>{el.style.width=Math.round(el.naturalWidth/(el.classList.contains('cfig')?1.5:1.9))+'px';};
+    el.src=urls[i];
+  }));
+}
+/* tutor only: Storage refuses uploads from anyone else */
+async function uploadFig(file){
+  const ext=FIG_TYPES[file.type];
+  if(!ext)throw new Error(file.name+': use a PNG, JPEG or WebP image.');
+  if(file.size>FIG_MAX)throw new Error(file.name+': larger than 2 MB.');
+  const key='q/'+crypto.randomUUID()+'.'+ext;
+  const {error}=await sb.storage.from(FIG_BUCKET).upload(key,file,{contentType:file.type,upsert:false});
+  if(error)throw error;
+  return key;
+}
+async function uploadFigs(input){
+  const files=[...input.files];input.value='';
+  const out=$('figup');if(!files.length||!out)return;
+  out.textContent='Uploading…';
+  const rows=[];
+  for(const f of files){
+    try{rows.push(`<div><span class="mono">${esc(await uploadFig(f))}</span> ← ${esc(f.name)}</div>`);}
+    catch(e){rows.push(`<div style="color:var(--red)">${esc(errMsg(e))}</div>`);}
+  }
+  out.innerHTML=rows.join('')+`<div class="muted" style="margin-top:4px">Put a key in a question's "image" (or "choice_images") field in an import file, or use "Set figure" on a question below.</div>`;
+}
+async function setQFig(id,input){
+  const f=input.files[0];input.value='';if(!f)return;
+  try{
+    const key=await uploadFig(f);
+    const {error}=await sb.from('questions').update({image:key}).eq('id',id);if(error)throw error;
+    D.Q.get(id).image=key;toast('Figure saved.');
+    const b=document.querySelector(`.abody[data-q="${id}"]`);if(b)fillQBody(b);
+  }catch(e){toast(errMsg(e),5000);}
 }
 function stemHtml(q){
   const img=q.image?`<span class="figwrap">${figImg(q,q.image,'qfig')}</span>`:'';
@@ -339,7 +378,9 @@ async function doSetup(){
   if(p1!==p2)return err('The two passwords differ.');
   busy($('tbtn'),true,'Creating…');
   const {data,error}=await sb.auth.signUp({email:toEmail(u),password:p1,options:{data:{name,role:'tutor'}}});
-  if(error){busy($('tbtn'),false);return err(error.message);}
+  if(error){busy($('tbtn'),false);return err(/not allowed|disabled/i.test(error.message)
+    ?'Sign-up is turned off in Supabase. Turn ON "Allow new users to sign up" (Authentication > Sign In / Providers), create the tutor here, then turn it OFF again.'
+    :error.message);}
   if(!data.session){busy($('tbtn'),false);return err('Account created but not signed in: turn OFF "Confirm email" in Supabase (Authentication > Sign In / Providers > Email), then sign in.');}
   await enter(data.user);
   if(ME&&ME.role!=='tutor')toast('This account was created as a student: a tutor already exists.');
@@ -831,16 +872,18 @@ async function createStudent(){
   if(!name||!user)return err('Name and username are required.');
   if(pw.length<6)return err('Password: at least 6 characters.');
   busy($('sbtn'),true,'Creating…');
-  // separate client so the tutor stays signed in
-  const tmp=window.supabase.createClient(CONF.SUPABASE_URL,CONF.SUPABASE_ANON_KEY,
-    {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'satm-tmp'}});
-  const {data,error}=await tmp.auth.signUp({email:toEmail(user),password:pw,options:{data:{name}}});
-  if(error){busy($('sbtn'),false);return err(/registered|exists/i.test(error.message)?'This username is already taken.':error.message);}
-  if(data.user&&Array.isArray(data.user.identities)&&!data.user.identities.length){busy($('sbtn'),false);return err('This username is already taken.');}
-  const {data:prof}=await sb.from('profiles').select('*').eq('id',data.user.id).maybeSingle();
+  // The create-student Edge Function checks that we are the tutor, then
+  // creates the account with the admin API (public sign-up is closed).
+  const {data,error}=await sb.functions.invoke('create-student',{body:{name,username:user,password:pw}});
+  if(error){
+    let msg=errMsg(error);
+    try{const b=await error.context.json();msg=b.code==='username_taken'?'This username is already taken.':(b.error||msg);}catch(_){}
+    busy($('sbtn'),false);return err(msg);
+  }
+  const {data:prof}=await sb.from('profiles').select('*').eq('id',data.id).maybeSingle();
   if(prof){D.students.push(prof);}
   else{await loadData();}
-  showCredentials(name,user,pw,data.user.id);
+  showCredentials(name,user,pw,data.id);
 }
 function showCredentials(name,user,pw,id){
   const url=location.origin+location.pathname;
@@ -1105,8 +1148,11 @@ function aBank(){
   const list=BANK_SKILL?qs.filter(q=>q.skill===BANK_SKILL).sort((a,b)=>LEVELS.indexOf(a.difficulty)-LEVELS.indexOf(b.difficulty)||(a.tag||'').localeCompare(b.tag||'')||a.id-b.id):[];
   const nFig=qs.filter(q=>q.image||(q.choice_images&&q.choice_images.length)).length;
   return `<div class="row between" style="margin-bottom:14px"><h2 style="font-size:23px">Question bank · ${qs.length}</h2>
-      <label class="btn go sm" style="display:inline-block">Import JSON files<input type="file" multiple accept=".json,application/json" style="display:none" onchange="importFile(this)"></label></div>
-    <p class="tiny muted">Select one or several question files at once (one file per skill). Each question carries its College Board ID: importing a file again updates those questions instead of duplicating them. New questions are added to the matching quizzes. ${nFig} questions have a figure; figures are served from the <span class="mono">figures/</span> folder of the site.</p>
+      <div class="row" style="gap:8px">
+        <label class="btn ghost sm" style="display:inline-block">Upload images<input type="file" multiple accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadFigs(this)"></label>
+        <label class="btn go sm" style="display:inline-block">Import JSON files<input type="file" multiple accept=".json,application/json" style="display:none" onchange="importFile(this)"></label></div></div>
+    <p class="tiny muted">Select one or several question files at once (one file per skill). Each question carries its College Board ID: importing a file again updates those questions instead of duplicating them. New questions are added to the matching quizzes. ${nFig} questions have a figure. Figures are stored privately: students only see those of the quizzes you opened for them. Upload only original images (PNG, JPEG or WebP, 2 MB max).</p>
+    <div id="figup" class="tiny" style="margin-bottom:6px"></div>
     <div id="impst" class="tiny mono" style="min-height:18px;margin-bottom:6px"></div>
     <table class="grid"><tr><th>Skill (click to browse)</th><th>Easy</th><th>Medium</th><th>Hard</th><th>Total</th></tr>${rows}</table>
     ${BANK_SKILL?`<div class="row between"><div class="sect">${esc(skillName(BANK_SKILL))} · ${list.length}</div><button class="link" onclick="BANK_SKILL='';render()">Close</button></div>
@@ -1119,8 +1165,14 @@ document.addEventListener('toggle',e=>{
   const t=e.target;
   if(!(t instanceof HTMLDetailsElement)||!t.open)return;
   const b=t.querySelector(':scope>.abody[data-q]');
-  if(b&&!b.innerHTML){b.innerHTML=qBlock(D.Q.get(Number(b.dataset.q)),0,{review:true,given:null,readonly:true}).replace('Question 1','Preview');typeset(b);}
+  if(b&&!b.innerHTML)fillQBody(b);
 },true);
+function fillQBody(b){
+  const q=D.Q.get(Number(b.dataset.q));if(!q)return;
+  b.innerHTML=`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><label class="link" style="font-size:12px;cursor:pointer">${q.image?'Replace figure':'Set figure'}<input type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="setQFig(${q.id},this)"></label></div>`
+    +qBlock(q,0,{review:true,given:null,readonly:true}).replace('Question 1','Preview');
+  typeset(b);
+}
 function normQuestion(q){
   const strArr=a=>Array.isArray(a)&&a.length?a.map(String):null;
   return {cb_id:q.cb_id?String(q.cb_id):null,skill:q.skill,difficulty:q.difficulty,type:q.type,stem:q.stem,

@@ -20,7 +20,8 @@ development copy. The original belongs to Thomas and is **live with real student
    run it in his own test project.
 8. Use made-up students only. Never copy real student data.
 9. Do not read, copy, rewrite or generate from College Board questions or the
-   images in `figures/`. New questions must be original.
+   images that were in `figures/` (removed, but still in git history: never
+   restore or open them). New questions and images must be original.
 
 If you are unsure which database something uses, stop and ask.
 
@@ -41,7 +42,23 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `config.js`: Supabase URL and public key, **test project only**
 - `supabase/schema.sql`: tables and access rules
 - `supabase/dev_migration.sql`: extra columns for the test project
-- `figures/`: question images, off limits (rule 9)
+- `supabase/2026-12-22_close_public_signup.sql`: closes public sign-up (re-run after `schema.sql`)
+- `supabase/functions/create-student/`: Edge Function that creates students
+- `scripts/test-create-student.mjs`: tests for that function (test project only)
+- Question images: private Storage bucket `figures`, read through short-lived
+  signed URLs (`signFigs()` / `loadFigs()` in `app.js`). Access rules in
+  `supabase/2026-12-22_figures_storage.sql`: tutor sees all, a student only
+  images of quizzes opened for them. Never make the bucket public.
+- `docs/for-thomas-remove-figures-from-history.md`: steps for Thomas only;
+  never rewrite history or touch his repo yourself
+
+## Student accounts
+
+Students are created only by the `create-student` Edge Function, never by
+public `signUp`. Read `supabase/functions/create-student/README.md` before
+touching account creation, deploying the function or changing sign-up
+settings. Deploying and changing Supabase settings need William's OK, on his
+test project only.
 
 ## Working style
 
