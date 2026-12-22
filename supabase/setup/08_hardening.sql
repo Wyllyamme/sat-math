@@ -57,6 +57,22 @@ grant  execute on function public.is_tutor()                         to authenti
 grant  execute on function public.set_student_password(uuid, text)   to authenticated;
 grant  execute on function public.delete_student(uuid)               to authenticated;
 
+-- Helpers some projects have (the live one does): its access rules for
+-- questions and quizzes call my_question_ids() and my_quiz_ids(). They only
+-- ever return the caller's own ids, but visitors need not call them. Signed-in
+-- users must keep EXECUTE: the rules run as them.
+do $$
+declare
+  f text;
+begin
+  foreach f in array array['public.my_question_ids()', 'public.my_quiz_ids()'] loop
+    if to_regprocedure(f) is not null then
+      execute format('revoke execute on function %s from public, anon', f);
+      execute format('grant execute on function %s to authenticated', f);
+    end if;
+  end loop;
+end $$;
+
 -- Trigger functions: nobody calls them directly.
 revoke execute on function public.handle_new_user()          from public, anon, authenticated;
 revoke execute on function public.protect_profile_columns()  from public, anon, authenticated;

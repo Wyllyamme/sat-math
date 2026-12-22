@@ -151,7 +151,19 @@ checks(area, item, expected, actual, ok) as (
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef
      and p.oid not in (select to_regprocedure(sig) from expected_functions where to_regprocedure(sig) is not null)
-     and p.proname not in ('sat_f8', 'sat_div', 'sat_to_num', 'sat_spr_match', 'sat_spr_correct', 'sat_js_number')
+     and p.proname not in ('sat_f8', 'sat_div', 'sat_to_num', 'sat_spr_match', 'sat_spr_correct', 'sat_js_number',
+                           'my_question_ids', 'my_quiz_ids',   -- optional helpers, checked in 9c
+                           'rls_auto_enable')                  -- Supabase's own "enable RLS on new tables" event trigger
+
+  -- 9c. Optional helpers (the live project has them): visitors must not run them,
+  --     signed-in users must (the questions and quizzes rules call them)
+  union all
+  select 'Function', p.oid::regprocedure::text, 'optional helper: anon=false, authenticated=true',
+         'anon=' || has_function_privilege('anon', p.oid, 'EXECUTE')
+           || ', authenticated=' || has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+         not has_function_privilege('anon', p.oid, 'EXECUTE') and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname in ('my_question_ids', 'my_quiz_ids')
 
   -- 9b. Triggers that stop role changes and reopening the first-tutor sign-up
   union all

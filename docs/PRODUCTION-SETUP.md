@@ -108,6 +108,17 @@ and of the `figures/` folder with every image (needed in step 6).
 
 ## 4. Look before changing anything **[READ]**
 
+**Known state (inventory of 2026-12-22,** `supabase/extras/production_inventory.sql`
+**run by William with access to the project):** tables and columns match
+`01_tables_and_rules.sql` + `02_extra_columns.sql` exactly; no column other
+than `correct`, `answer`, `steps`, `tip`, `methods` holds answers; the
+policies for questions and quizzes use two extra helpers,
+`my_question_ids()` and `my_quiz_ids()` (kept; file 08 stops visitors from
+calling them); `rls_auto_enable()` is Supabase's own; the old
+`attempts_insert` rule is still there (file 06 removes it); no storage
+bucket exists yet; one tutor. **Run the inventory again just before the
+migration** and stop if anything differs from this.
+
 In the SQL Editor of the live project (or `npx supabase db query
 --remote=<live-ref> --read-only -f <file>`):
 
@@ -127,7 +138,7 @@ In the SQL Editor of the live project (or `npx supabase db query
    ```sql
    select count(*) from public.profiles where role = 'tutor';
    ```
-4. See how images are referenced:
+4. See how images are referenced (expected: plain keys, see step 6):
    ```sql
    select image from public.questions where image is not null limit 20;
    select count(*) from public.questions where image is not null or choice_images is not null;
@@ -163,17 +174,40 @@ Notes:
 
 ## 6. Move the images to private storage **[LIVE]**
 
-File 05 created the private bucket `figures`. Every image must be uploaded
-into it **at exactly the path stored in the questions** (step 4.4), because
-the access rules match the stored path:
+**How the images are stored today** (Thomas's repo, read on 2026-12-22):
+not as image files, but as **19 JSON packs, one per skill**,
+`figures/<skill>.json`. Each pack maps a **key** to the image itself,
+written as a data URL (`data:image/<type>;base64,...`). Questions store only
+the key: in `questions.image` (a plain 8-character name, no folder, no
+extension) and in the `choice_images` arrays (11 questions). The old
+`app.js` looked the key up in the pack of the question's skill.
 
-- If `questions.image` holds `figures/abc.png`, upload the file as
-  `figures/abc.png` inside the bucket `figures`.
-- Dashboard: **Storage** > bucket **figures** > upload the folder `figures`
-  (keeps the folder name) so paths match.
-- Only PNG, JPEG and WebP up to 2 MB are accepted. Report any other file
-  (for example SVG or GIF) instead of changing the bucket's limits.
-- **Never make the bucket public.**
+The new site asks the private bucket `figures` (created by file 05) for an
+object **named exactly like the key**. The access rules compare the stored
+key with the object name, so **do not change `questions.image`**: upload
+each image under its key.
+
+1. **Inventory first [READ, in Thomas's repo]**: read every pack and report,
+   without uploading anything:
+   - number of keys, and the image types found (`image/png`, `image/svg+xml`...);
+   - the largest decoded image, in bytes;
+   - keys found in more than one pack, with different images;
+   - keys used by questions (the two queries below, run *before* uploading,
+     list them all as missing) that are in **no** pack.
+2. **Stop and report if** any image is not PNG, JPEG or WebP, or is larger
+   than 2 MB: the bucket refuses them. Do not change the bucket's limits:
+   William decides (add the type to `05_figures_storage.sql`, or convert the
+   images).
+3. **Upload [LIVE]**: for every key, decode the data URL and upload the bytes
+   to bucket `figures`, object name = the key (no folder, no extension),
+   content type = the type of the data URL. Use a short script with
+   `@supabase/supabase-js` and Thomas's **tutor sign-in** (the storage rules
+   let the tutor upload); never the service role key. The tutor's password is
+   typed when asked or read from an environment variable, never saved.
+   Upload with `upsert: false`, so a mistake cannot overwrite an image.
+   Keep the decoded images in memory or in a temporary folder **outside the
+   repository**, deleted afterwards.
+4. **Never make the bucket public.**
 
 Then check that no question points to a missing image:
 
@@ -257,6 +291,18 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-22: live inventory reviewed
+
+- William ran `supabase/extras/production_inventory.sql` (read-only, no
+  personal data) on the live project. Results are summarised in step 4.
+- Step 6 rewritten: images are JSON packs of data URLs, uploaded under their
+  keys, after an inventory of types and sizes.
+- `08_hardening.sql`: visitors can no longer call `my_question_ids()` and
+  `my_quiz_ids()` (only if they exist). `99_check_rules.sql` accepts these
+  two helpers and Supabase's `rls_auto_enable()`, and checks the helpers'
+  permissions.
+- Production: nothing extra to do; steps 4 to 9 include it.
 
 ### 2026-12-22: weekly backups
 
