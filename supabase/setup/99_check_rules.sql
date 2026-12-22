@@ -1,10 +1,12 @@
--- READ-ONLY CHECK: compares a project's security rules with the files in supabase/.
+-- READ-ONLY CHECK: compares a project's security rules with the files in supabase/setup/.
 -- Only SELECT statements: it changes nothing and reads no student data (one
 -- count of tutors). Paste it into Supabase > SQL Editor and click Run.
 --
 -- Every row is one check. Rows with ok = false come first and are the ones to
--- look at. It describes the state after schema.sql, dev_migration.sql and all
--- 2026-12-22_*.sql files have been run. Update it when those files change.
+-- look at. It describes the state after files 01 to 08 have been run.
+-- On a project where some files were never run it still works: what is
+-- missing shows up as failed rows instead of an error.
+-- Update it whenever a file in supabase/setup/ changes the rules.
 with
 expected_tables(t) as (values
   ('public.profiles'), ('public.questions'), ('public.quizzes'), ('public.access'),
@@ -193,14 +195,22 @@ checks(area, item, expected, actual, ok) as (
   -- 12. First-tutor sign-up closed for good once a tutor exists
   union all
   select 'Data', 'settings.tutor_created', 'true',
-         coalesce((select to_jsonb(s) ->> 'tutor_created' from public.settings s where s.id = 1), 'MISSING'),
-         coalesce((select (to_jsonb(s) ->> 'tutor_created')::boolean from public.settings s where s.id = 1), false)
+         coalesce(tc.v, 'MISSING'),
+         coalesce(tc.v = 'true', false)
+    from (select case when to_regclass('public.settings') is not null then
+            (xpath('/row/v/text()', query_to_xml(
+              'select to_jsonb(s) ->> ''tutor_created'' as v from public.settings s where s.id = 1', false, true, '')))[1]::text
+          end as v) tc
 
   -- 13. Exactly one tutor (a count only, no names)
   union all
   select 'Data', 'number of tutors', '1',
-         (select count(*)::text from public.profiles where role = 'tutor'),
-         (select count(*) = 1 from public.profiles where role = 'tutor')
+         coalesce(nt.v, 'MISSING (no profiles table)'),
+         coalesce(nt.v = '1', false)
+    from (select case when to_regclass('public.profiles') is not null then
+            (xpath('/row/v/text()', query_to_xml(
+              'select count(*) as v from public.profiles where role = ''tutor''', false, true, '')))[1]::text
+          end as v) nt
 )
 select area, item, expected, actual, ok
   from checks

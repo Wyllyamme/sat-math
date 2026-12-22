@@ -16,7 +16,7 @@ development copy. The original belongs to Thomas and is **live with real student
    `scripts/claude-guard.sh`, `.githooks/` or `.claude/settings.json`.
    If one blocks you, stop and tell William.
 6. **Never use a `service_role` or secret key** in this repo.
-7. **Never run SQL yourself.** Write it to a file in `supabase/` and let William
+7. **Never run SQL yourself.** Write it to a file in `supabase/setup/` and let William
    run it in his own test project.
 8. Use made-up students only. Never copy real student data.
 9. Do not read, copy, rewrite or generate from College Board questions or the
@@ -40,32 +40,37 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `index.html`: page and styles
 - `app.js`: all app logic (login, quizzes, tutor admin, question import)
 - `config.js`: Supabase URL and public key, **test project only**
-- `supabase/schema.sql`: tables and access rules
-- `supabase/dev_migration.sql`: extra columns for the test project
-- `supabase/2026-12-22_close_public_signup.sql`: closes public sign-up (re-run after `schema.sql`)
-- `supabase/2026-12-22_service_role_grants.sql`: lets the Edge Function read `profiles`
+- `GUIDE.md`: setting up a new project from zero, for non-developers
+- `supabase/setup/`: **every** database change, run in number order (01 to 08)
+  on an empty or existing project, each safe to re-run:
+  - `01_tables_and_rules.sql`: tables, first access rules, helper functions
+    (creates only what is missing: never downgrades the later files)
+  - `02_extra_columns.sql`: columns app.js needs; stands in for Thomas's
+    `migration_2026_10.sql`, which is not in the repo
+  - `03_close_public_signup.sql`: closes public sign-up (`signup_tickets`,
+    first-tutor-only, `settings.tutor_created`)
+  - `04_service_role_grants.sql`: lets the Edge Function read `profiles`
+  - `05_figures_storage.sql`: private image bucket
+  - `06_hide_answers.sql`: answers and solutions in `question_keys` (tutor
+    only), grading in the database (`submit_attempt`, with size and rate
+    limits), solutions after submission (`attempt_solutions`)
+  - `07_password_min_10.sql`: 10-character minimum for password resets,
+    signs the student out everywhere
+  - `08_hardening.sql`: role changes blocked, function permissions, access
+    rules for signed-in users only
+  - `99_check_rules.sql`: read-only check that a project's rules match the
+    files: every row must say `ok = true`. Update it whenever a file changes
+    the rules
+- `supabase/extras/import_keep_ids.sql`: optional, only for importing tables
+  by CSV with their original ids
 - `supabase/functions/create-student/`: Edge Function that creates students
-- `supabase/2026-12-22_password_min_10.sql`: 10-character minimum for password resets
-- `wordlist.js`: 1,295 EFF words for generated passwords (`genPw()`)
-- `supabase/2026-12-22_hardening.sql`: role changes blocked, function permissions,
-  access rules for signed-in users only
 - `supabase/config.toml`: Supabase settings pushed with `npx supabase config push`
   (only the declared ones: minimum password length 10)
-- `scripts/test-security.mjs`: tests for the security-review fixes
-- SQL order on a new project: `schema.sql`, `dev_migration.sql`,
-  `2026-12-22_close_public_signup.sql`, `2026-12-22_service_role_grants.sql`,
-  `2026-12-22_figures_storage.sql`, `2026-12-22_hide_answers.sql`,
-  `2026-12-22_password_min_10.sql`, `2026-12-22_hardening.sql`; then
-  `check_live_rules.sql` must show no failed row. Re-running any of them is safe
+- `wordlist.js`: 1,295 EFF words for generated passwords (`genPw()`)
 - `docs/security-review.md`: who can do what, findings by severity
-- `supabase/check_live_rules.sql`: read-only check that a project's rules match the
-  files; update it whenever a SQL file changes the rules
+- `scripts/test-security.mjs`: tests for the security-review fixes
 - `scripts/seed-test-data.mjs`: original test questions, three `[Test]` quizzes and
   `test-student` (test project only; its password comes from `STUDENT_PASSWORD`)
-- `supabase/2026-12-22_hide_answers.sql`: answers and solutions in `question_keys`
-  (tutor only), grading in the database (`submit_attempt`), solutions after
-  submission (`attempt_solutions`). Re-run after `schema.sql` or
-  `dev_migration.sql`, which would undo parts of it
 - `scripts/test-hidden-answers.mjs`: proves a student cannot read answers before
   submitting (test project only)
 - `scripts/test-submit-attempt.mjs`: grading and `submit_attempt` tests; compares
@@ -74,7 +79,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `scripts/test-create-student.mjs`: tests for that function (test project only)
 - Question images: private Storage bucket `figures`, read through short-lived
   signed URLs (`signFigs()` / `loadFigs()` in `app.js`). Access rules in
-  `supabase/2026-12-22_figures_storage.sql`: tutor sees all, a student only
+  `supabase/setup/05_figures_storage.sql`: tutor sees all, a student only
   images of quizzes opened for them. Never make the bucket public.
 - `docs/for-thomas-remove-figures-from-history.md`: steps for Thomas only;
   never rewrite history or touch his repo yourself
@@ -109,6 +114,8 @@ test project only.
 - Make small changes and explain them in plain language.
 - Keep row level security on for every table. Students may see only their own
   results and the quizzes opened for them.
-- Put each database change in a new file, `supabase/YYYY-MM-DD_name.sql`, and
-  never delete columns or data without asking.
+- Put each database change in a new file in `supabase/setup/` with the next
+  number (`09_name.sql`, ...). It must work on an empty project and on an
+  existing one and be safe to re-run. Update `GUIDE.md` (step 2) and
+  `99_check_rules.sql` with it. Never delete columns or data without asking.
 - Work and commit on `main` of William's fork. Never push to `thomas`.

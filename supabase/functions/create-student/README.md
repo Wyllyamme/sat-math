@@ -18,7 +18,7 @@ because anyone holding that key could otherwise create an account.
      secret; only the service role can write it);
    - creates the account with `auth.admin.createUser`, already confirmed, with
      the same secret in its user metadata.
-3. The trigger in `supabase/2026-12-22_close_public_signup.sql` accepts a new
+3. The trigger in `supabase/setup/03_close_public_signup.sql` accepts a new
    account only with a matching ticket under 5 minutes old (and uses it up), or
    if it is the very first tutor. Everything else is refused, even if the
    Supabase "Allow new users to sign up" setting is on.
@@ -47,10 +47,8 @@ up" briefly, create the tutor, then turn it off again.
 Each step that reaches a hosted project needs William's OK. Never deploy to,
 or run SQL on, the live project (see CLAUDE.md rules 1 and 7).
 
-1. Run `supabase/2026-12-22_close_public_signup.sql` and
-   `supabase/2026-12-22_service_role_grants.sql` (the function reads `profiles`
-   with the service role, which needs that grant). Re-run them whenever
-   `schema.sql` is re-run.
+1. Run the files in `supabase/setup/` in order (03 closes sign-up; 04 gives
+   the service role the `profiles` read it needs).
 2. William signs in to the CLI: `npx supabase login` (opens the browser).
 3. Deploy:
    ```bash

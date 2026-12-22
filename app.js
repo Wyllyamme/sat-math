@@ -131,7 +131,7 @@ async function loadSolutions(id){
 function retrySolutions(id){SOL_DONE.delete(id);SOL_ERR.delete(id);render();}
 /* ---------- figures: private Storage bucket, short-lived signed URLs ----------
    A figure's key is its path in the "figures" bucket (e.g. q/<uuid>.png).
-   Storage signs a URL only if the rules in supabase/2026-12-22_figures_storage.sql
+   Storage signs a URL only if the rules in supabase/setup/05_figures_storage.sql
    allow it: tutor = every image, student = images of their opened quizzes. */
 const FIG_BUCKET='figures',FIG_TTL=300;          // signed URLs live 5 minutes
 const FIG_TYPES={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'},FIG_MAX=2*1024*1024;
@@ -346,7 +346,7 @@ async function boot(){
 async function enter(user){
   $('app').innerHTML='<div class="boot">Loading your workspace…</div>';
   const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
-  if(error||!data){go('fatal',{msg:error?errMsg(error):'No profile found for this account. Was schema.sql run before creating the account?'});return;}
+  if(error||!data){go('fatal',{msg:error?errMsg(error):'No profile found for this account. Were the files in supabase/setup/ run before creating the account? See GUIDE.md, step 2.'});return;}
   ME=data;
   OPEN=new Set(lsGet(openKey(),[]));
   await loadData();
@@ -365,7 +365,7 @@ async function signOut(){
 
 VIEWS.noconfig=()=>`<div class="card" style="max-width:560px;margin:0 auto">
   <div class="eyebrow">Setup needed</div><h2 style="font-size:24px">Site not connected yet</h2>
-  <p class="muted">Fill in <span class="mono">config.js</span> with your Supabase URL and anon key (see GUIDE.md, step 3), then reload.</p></div>`;
+  <p class="muted">Fill in <span class="mono">config.js</span> with your Supabase URL and anon key (see GUIDE.md, step 4), then reload.</p></div>`;
 VIEWS.fatal=({msg})=>`<div class="card" style="max-width:600px;margin:0 auto">
   <div class="eyebrow" style="color:var(--red)">Error</div><h2 style="font-size:24px">Could not load</h2>
   <p class="tiny mono" style="color:var(--red);white-space:pre-wrap">${esc(msg)}</p>
@@ -1291,7 +1291,7 @@ async function importFile(input){
     else if(fresh.length)await placeIntoQuizzes(fresh);
     await loadData();
     st.textContent='';toast(`Imported: ${fresh.length} new, ${saved.length-fresh.length} updated.`);render();
-  }catch(e){st.textContent='Error: '+errMsg(e)+(/cb_id|tag|choice_images|column/i.test(errMsg(e))?' (did you run supabase/migration_2026_10.sql?)':'');await loadData();}
+  }catch(e){st.textContent='Error: '+errMsg(e)+(/cb_id|tag|choice_images|column/i.test(errMsg(e))?' (did you run every file in supabase/setup/? See GUIDE.md, step 2)':'');await loadData();}
   input.value='';
 }
 /* add new questions to the last quiz of their series (same skill, level and type) while it has room */

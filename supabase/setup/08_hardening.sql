@@ -1,5 +1,8 @@
--- FOR YOUR OWN TEST PROJECT FIRST. Run after all other 2026-12-22 files.
--- Safe to run again. See docs/security-review.md (findings 3, 4 and 8).
+-- STEP 8 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- then 99_check_rules.sql. Works on an empty project and on an existing one;
+-- safe to run again. Roles locked, function permissions.
+--
+-- See docs/security-review.md (findings 3, 4 and 8).
 
 -- ---------------------------------------------------------------------
 -- 1. Roles cannot be changed through the API (finding 3)

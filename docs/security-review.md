@@ -1,24 +1,30 @@
 # Security review of the SQL files
 
-Date: 2026-12-22. Scope: every file in `supabase/` (`schema.sql`,
-`dev_migration.sql` and the six `2026-12-22_*.sql` files), plus the
+Date: 2026-12-22. Scope: every SQL file in `supabase/`, plus the
 `create-student` Edge Function where it touches the database.
 
 The tables below describe the rules **when all files have been run in order**:
-`schema.sql`, `dev_migration.sql`, then the `2026-12-22_*` files. The test
+`supabase/setup/01` to `08`. The test
 project matches this, except `2026-12-22_password_min_10.sql`, which has not
 been run there yet. The live project was not inspected (CLAUDE.md rule 1).
-`supabase/check_live_rules.sql` lets Thomas compare it with these files.
+`supabase/setup/99_check_rules.sql` lets Thomas compare it with these files.
 
 **Result:** no student can become a tutor or read another student's data
 through the database rules. Two findings are **High**: re-running `schema.sql`
 silently undoes the new protections, and the live project probably still runs
 the old, weaker rules.
 
+**File names.** The files have since moved to `supabase/setup/`; this review
+uses the old names: `schema.sql` = `01_tables_and_rules.sql`,
+`dev_migration.sql` = `02_extra_columns.sql`, `2026-12-22_close_public_signup`
+= `03`, `_service_role_grants` = `04`, `_figures_storage` = `05`,
+`_hide_answers` = `06`, `_password_min_10` = `07`, `_hardening` = `08`,
+`check_live_rules.sql` = `99_check_rules.sql`.
+
 ## Status of the fixes (2026-12-22)
 
 Findings 1 and 3 to 8 are fixed in the files and applied to the test project
-`wasdzigsabcpgyqjubio`. There, `supabase/check_live_rules.sql` passes all 67
+`wasdzigsabcpgyqjubio`. There, the check (now `supabase/setup/99_check_rules.sql`) passes all 67
 checks, also after re-running `schema.sql` and `dev_migration.sql` on purpose,
 and the five test scripts pass. Finding 2 (the live project) needs Thomas.
 
@@ -88,7 +94,7 @@ security turned on. Visitors (`anon`) have no table permissions at all.
    solution, students can insert attempts with any score, anyone with the
    public key can create accounts, and the images in `figures/` are public.
    *Fix:* Thomas runs `check_live_rules.sql`, then the migrations, in the
-   order in `CLAUDE.md`, together with the new `app.js`.
+   order in `GUIDE.md` ("Updating an existing project"), together with the new `app.js`.
 
 ### Medium
 

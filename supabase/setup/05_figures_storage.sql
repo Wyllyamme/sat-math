@@ -1,5 +1,6 @@
--- FOR YOUR OWN TEST PROJECT FIRST. Run after schema.sql and dev_migration.sql.
--- Safe to run again.
+-- STEP 5 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- then 99_check_rules.sql. Works on an empty project and on an existing one;
+-- safe to run again. Private storage for question images.
 --
 -- Question images live in a PRIVATE Storage bucket named "figures".
 -- Nobody gets a public link. The site asks for a signed URL that expires

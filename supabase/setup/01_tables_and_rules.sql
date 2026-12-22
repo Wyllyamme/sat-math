@@ -1,10 +1,14 @@
+-- STEP 1 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- then 99_check_rules.sql. Works on an empty project and on an existing one;
+-- safe to run again. Tables, first access rules, helper functions.
+--
 -- =====================================================================
 --  SAT Math — schéma Supabase
 --  À coller en entier dans Supabase > SQL Editor > New query > Run.
 --  Peut être relancé sans risque : il ne supprime aucune donnée et ne remplace
 --  plus les fonctions ni les règles d'accès déjà installées (il crée seulement
---  ce qui manque). Les versions à jour sont dans les fichiers 2026-12-22_*.sql,
---  à lancer ensuite, dans l'ordre de CLAUDE.md. Re-running this file never
+--  ce qui manque). Les versions à jour sont dans les fichiers 02 à 08 de
+--  supabase/setup/, à lancer ensuite dans l'ordre. Re-running this file never
 --  downgrades them: it only creates what is missing.
 -- =====================================================================
 
@@ -106,7 +110,7 @@ grant execute on function public.tutor_exists() to anon, authenticated;
 -- Le tout premier compte qui demande le rôle tuteur le reçoit ; tous les
 -- autres comptes sont élèves (sans aucun quiz ouvert par défaut).
 -- Version de départ, créée seulement si elle n'existe pas encore :
--- 2026-12-22_close_public_signup.sql la remplace (inscription publique fermée).
+-- 03_close_public_signup.sql la remplace (inscription publique fermée).
 do $do$
 begin
   if to_regprocedure('public.handle_new_user()') is null then
@@ -138,7 +142,7 @@ create trigger on_auth_user_created
 
 -- Le tuteur change le mot de passe d'un élève
 -- Version de départ, créée seulement si elle n'existe pas encore :
--- 2026-12-22_password_min_10.sql la remplace.
+-- 07_password_min_10.sql la remplace.
 do $do$
 begin
   if to_regprocedure('public.set_student_password(uuid,text)') is null then
@@ -201,7 +205,7 @@ alter table public.attempts  enable row level security;
 alter table public.settings  enable row level security;
 
 -- Règles d'accès : créées seulement si elles manquent. Les fichiers
--- 2026-12-22_*.sql les modifient (par exemple « to authenticated ») et un
+-- fichiers 06 et 08 les modifient (par exemple « to authenticated ») et un
 -- nouveau passage de ce fichier ne doit pas les remettre à l'ancienne version.
 -- Policies are created only if missing, so a re-run never downgrades them.
 do $do$
@@ -235,7 +239,7 @@ begin
   end loop;
 
   -- Ancienne règle : l'élève enregistrait lui-même sa tentative (et son score).
-  -- Seulement tant que submit_attempt (2026-12-22_hide_answers.sql) n'existe pas.
+  -- Seulement tant que submit_attempt (06_hide_answers.sql) n'existe pas.
   if to_regprocedure('public.submit_attempt(bigint,text,bigint[],jsonb,jsonb,boolean)') is null
      and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'attempts' and policyname = 'attempts_insert') then
     execute $q$create policy attempts_insert on public.attempts for insert to authenticated with check (student_id = auth.uid())$q$;

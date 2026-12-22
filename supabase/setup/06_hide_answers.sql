@@ -1,5 +1,8 @@
--- FOR YOUR OWN TEST PROJECT FIRST. Run after schema.sql, dev_migration.sql and
--- the other 2026-12-22 files. Safe to run again. Needs the matching app.js:
+-- STEP 6 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- then 99_check_rules.sql. Works on an empty project and on an existing one;
+-- safe to run again. Answers hidden from students, grading in the database.
+--
+-- Needs the matching app.js:
 -- the old app.js reads answers from public.questions and breaks once they move.
 --
 -- What it does:
@@ -54,7 +57,7 @@ begin
   end if;
 end $$;
 
--- Always drop, also when a re-run of dev_migration.sql has added an empty
+-- Always drop, also when a re-run of 02_extra_columns.sql has added an empty
 -- methods column again (its data is already in question_keys).
 alter table public.questions
   drop column if exists correct,

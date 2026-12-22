@@ -9,3 +9,8 @@ project_id = "sat-math"
 # set_student_password: Supabase's own sign-up and password-change endpoints
 # refuse shorter passwords too. Existing passwords still sign in.
 minimum_password_length = 10
+
+[auth.email]
+# Students sign in with a username mapped to <username>@eleves.satmath.app:
+# no real mailbox exists, so a confirmation email could never arrive.
+enable_confirmations = false

@@ -1,4 +1,7 @@
--- FOR YOUR OWN TEST PROJECT ONLY. Run after schema.sql and dev_migration.sql.
+-- OPTIONAL, not part of the setup. Only when copying questions and quizzes
+-- into a project table by table (Table Editor > Import CSV) with their
+-- original ids. The site's own "Import questions" button does not need it.
+-- Run after the setup files.
 
 -- PART 1: run BEFORE importing the CSV files.
 -- Lets the import keep the original question and quiz ids, so the
