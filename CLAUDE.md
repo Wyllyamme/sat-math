@@ -44,6 +44,15 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `supabase/dev_migration.sql`: extra columns for the test project
 - `supabase/2026-12-22_close_public_signup.sql`: closes public sign-up (re-run after `schema.sql`)
 - `supabase/functions/create-student/`: Edge Function that creates students
+- `supabase/2026-12-22_hide_answers.sql`: answers and solutions in `question_keys`
+  (tutor only), grading in the database (`submit_attempt`), solutions after
+  submission (`attempt_solutions`). Re-run after `schema.sql` or
+  `dev_migration.sql`, which would undo parts of it
+- `scripts/test-hidden-answers.mjs`: proves a student cannot read answers before
+  submitting (test project only)
+- `scripts/test-submit-attempt.mjs`: grading and `submit_attempt` tests; compares
+  the database's grading with `toNum()`/`sprCorrect()` in `app.js`. If you change
+  either one, change the other (`sat_*` functions) and run this test
 - `scripts/test-create-student.mjs`: tests for that function (test project only)
 - Question images: private Storage bucket `figures`, read through short-lived
   signed URLs (`signFigs()` / `loadFigs()` in `app.js`). Access rules in
@@ -51,6 +60,15 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   images of quizzes opened for them. Never make the bucket public.
 - `docs/for-thomas-remove-figures-from-history.md`: steps for Thomas only;
   never rewrite history or touch his repo yourself
+
+## Answers stay hidden from students
+
+Never send `correct`, `answer`, `steps`, `tip` or `methods` to a student's
+browser before they submit. They live only in `question_keys` (tutor only).
+Students submit through `submit_attempt`, which grades in the database; review
+pages get solutions from `attempt_solutions`. Use `attemptOk()` in `app.js`, not
+`isRight()`, for a student's results. Never add a policy that lets students read
+`question_keys` or insert into `attempts` directly.
 
 ## Student accounts
 
