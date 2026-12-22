@@ -3,3 +3,19 @@
 
 # Supabase CLI cache
 supabase/.temp/
+
+# Backups hold minors' personal data: never in this repository (see BACKUP.md).
+# Make them outside the repo; these lines only catch mistakes.
+backups/
+/sat-*/
+/images/
+/roles.sql
+/schema.sql
+/data.sql
+counts.txt
+*.dump
+*.backup
+*.7z
+*.zip
+*.age
+*.gpg

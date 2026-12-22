@@ -60,6 +60,7 @@ app.js
 index.html
 wordlist.js
 GUIDE.md
+BACKUP.md
 docs/PRODUCTION-SETUP.md
 docs/security-review.md
 supabase/setup/
@@ -87,11 +88,13 @@ replace them, and are written to run on top of what they created.
 
 ## 3. Back up **[READ]**
 
-Make a copy of the live database that Thomas keeps **outside the repository**
-(it contains student data: never commit it, never upload it anywhere).
+Make a full backup with **`BACKUP.md` section 4** (database and images,
+encrypted, kept outside the repository: it contains minors' data). The
+one-time setup in its section 3 (Docker Desktop, 7-Zip, password manager
+entry) must be done first. Quick alternative if that is not possible today:
 
 - With the Supabase CLI (signed in as Thomas, `<live-ref>` = his project's
-  reference ID). It asks for the database password, which Thomas types himself:
+  reference ID). Needs Docker Desktop running; no database password needed:
   ```bash
   npx supabase db dump --remote=<live-ref> -f <outside-repo>/live-schema.sql
   npx supabase db dump --remote=<live-ref> --data-only -f <outside-repo>/live-data.sql
@@ -230,6 +233,12 @@ npx supabase config push --remote=<live-ref>
    - as the tutor, see that attempt; then delete the test student.
 3. Report the result to Thomas.
 
+## 10. Weekly backups from now on
+
+Thomas follows `BACKUP.md`: a backup every week (section 4), two encrypted
+copies (section 5), and one test restore into a separate project now and
+every 3 months (section 7).
+
 ## If something goes wrong
 
 - **Before step 8:** the old site is still the one online. Stop, report,
@@ -248,6 +257,13 @@ npx supabase config push --remote=<live-ref>
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-22: weekly backups
+
+- New `BACKUP.md` and `supabase/extras/backup_counts.sql` (read-only).
+- Production: take both files (step 2). Step 3 now uses `BACKUP.md`.
+  New step 10: weekly backups and a test restore every 3 months.
+- Nothing changes in the database, the function or the site.
 
 ### 2026-12-22: first production procedure
 

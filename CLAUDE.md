@@ -41,6 +41,11 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `app.js`: all app logic (login, quizzes, tutor admin, question import)
 - `config.js`: Supabase URL and public key, **test project only**
 - `GUIDE.md`: setting up a new project from zero, for non-developers
+- `BACKUP.md`: weekly database and image backups, where to keep them, restore
+  test checklist. Backups hold minors' data: **never** put one in this repo,
+  never read or open a real backup, never restore one into a project you use
+- `supabase/extras/backup_counts.sql`: read-only row counts to compare a
+  backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
   production, step by step, with a change log. **Keep it current** (see below)
 - `supabase/setup/`: **every** database change, run in number order (01 to 08)
