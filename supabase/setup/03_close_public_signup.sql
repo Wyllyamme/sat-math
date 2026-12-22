@@ -1,6 +1,8 @@
--- STEP 3 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 3 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Closes public sign-up.
+--
+-- 09_multi_tutor.sql later replaces handle_new_user() (each tutor: own students only).
 --
 -- Closes public sign-up at the database level, even if "Allow new users to
 -- sign up" is still on in Supabase. A new account is accepted only if:

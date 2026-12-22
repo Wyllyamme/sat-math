@@ -1,6 +1,8 @@
--- STEP 7 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 7 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. 10-character minimum for password resets.
+--
+-- 09_multi_tutor.sql later replaces set_student_password() (each tutor: own students only).
 --
 -- The tutor's "Reset password" now requires at least 10 characters, like the
 -- site (PW_MIN in app.js) and the create-student function. Existing passwords

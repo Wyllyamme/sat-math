@@ -1,4 +1,4 @@
--- STEP 8 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 8 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Roles locked, function permissions.
 --
@@ -19,8 +19,10 @@ begin
      and (new.id is distinct from old.id
           or new.role is distinct from old.role
           or new.username is distinct from old.username
-          or new.created_at is distinct from old.created_at) then
-    raise exception 'Only name and mix_enabled can be changed here. A role is changed by the project owner in the SQL Editor.';
+          or new.created_at is distinct from old.created_at
+          -- tutor_id (09_multi_tutor.sql): compared as JSON so this works before 09 adds it
+          or to_jsonb(new) -> 'tutor_id' is distinct from to_jsonb(old) -> 'tutor_id') then
+    raise exception 'Only name and mix_enabled can be changed here. A role or a student''s tutor is changed by the project owner in the SQL Editor.';
   end if;
   return new;
 end $$;

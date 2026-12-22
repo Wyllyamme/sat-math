@@ -1,4 +1,4 @@
--- STEP 4 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 4 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Lets the create-student function read profiles.
 --

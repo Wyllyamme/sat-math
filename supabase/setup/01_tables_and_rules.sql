@@ -1,4 +1,4 @@
--- STEP 1 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 1 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Tables, first access rules, helper functions.
 --
@@ -166,7 +166,13 @@ end $do$;
 grant execute on function public.set_student_password(uuid, text) to authenticated;
 
 -- Le tuteur supprime un élève (compte + résultats)
-create or replace function public.delete_student(student uuid)
+-- Version de départ, créée seulement si elle n'existe pas encore :
+-- 09_multi_tutor.sql la remplace (seulement les élèves du tuteur).
+do $do$
+begin
+  if to_regprocedure('public.delete_student(uuid)') is null then
+    execute $f$
+create function public.delete_student(student uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_tutor() then raise exception 'Réservé au tuteur'; end if;
@@ -175,6 +181,9 @@ begin
   end if;
   delete from auth.users where id = student;
 end $$;
+    $f$;
+  end if;
+end $do$;
 grant execute on function public.delete_student(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------

@@ -1,6 +1,8 @@
--- STEP 6 OF 8: run the files in supabase/setup/ in number order, 01 to 08,
+-- STEP 6 OF 9: run the files in supabase/setup/ in number order, 01 to 09,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Answers hidden from students, grading in the database.
+--
+-- 09_multi_tutor.sql later replaces attempt_solutions() (each tutor: own students only).
 --
 -- Needs the matching app.js:
 -- the old app.js reads answers from public.questions and breaks once they move.
