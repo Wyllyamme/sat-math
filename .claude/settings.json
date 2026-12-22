@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push thomas:*)",
+      "Bash(git push --force:*)",
+      "Read(./figures/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/claude-guard.sh\"" }
+        ]
+      }
+    ]
+  }
+}

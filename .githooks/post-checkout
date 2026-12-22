@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+s="$(git rev-parse --show-toplevel)/scripts/check-safe.sh"
+if [ -f "$s" ]; then bash "$s"; else echo "WARNING: safety files missing here. This version may use the LIVE database."; fi
+exit 0
