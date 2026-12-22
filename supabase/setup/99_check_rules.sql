@@ -3,7 +3,7 @@
 -- count of tutors). Paste it into Supabase > SQL Editor and click Run.
 --
 -- Every row is one check. Rows with ok = false come first and are the ones to
--- look at. It describes the state after files 01 to 08 have been run.
+-- look at. It describes the state after files 01 to 09 have been run.
 -- On a project where some files were never run it still works: what is
 -- missing shows up as failed rows instead of an error.
 -- Update it whenever a file in supabase/setup/ changes the rules.
@@ -33,16 +33,18 @@ expected_policies(sch, tbl, pol, cmd) as (values
 ),
 -- sig, security definer?, anon may execute? (null = not checked),
 -- authenticated may execute? (null = not checked), text the body must contain
+-- (several texts separated by ' && ': all must be there)
 expected_functions(sig, definer, anon_exec, auth_exec, marker) as (values
   ('public.is_tutor()',                              true,  false::boolean, true, 'role = ''tutor'''),
   ('public.tutor_exists()',                          true,  true,          true,  null),
-  ('public.handle_new_user()',                       true,  false,         false, 'tutor_created'),
-  ('public.set_student_password(uuid,text)',         true,  false,         true,  'auth.sessions'),
-  ('public.delete_student(uuid)',                    true,  false,         true,  'is_tutor()'),
-  ('public.protect_profile_columns()',               false, false,         false, 'new.role is distinct from old.role'),
+  ('public.handle_new_user()',                       true,  false,         false, 'tutor_created && ticket_tutor'),
+  ('public.set_student_password(uuid,text)',         true,  false,         true,  'auth.sessions && is_my_student'),
+  ('public.delete_student(uuid)',                    true,  false,         true,  'is_my_student'),
+  ('public.is_my_student(uuid)',                     true,  false,         true,  'tutor_id = auth.uid()'),
+  ('public.protect_profile_columns()',               false, false,         false, 'new.role is distinct from old.role && tutor_id'),
   ('public.protect_settings_columns()',              false, false,         false, 'tutor_created'),
   ('public.can_read_figure(text)',                   true,  false,         true,  'public.access'),
-  ('public.attempt_solutions(bigint)',               true,  false,         true,  'auth.uid()'),
+  ('public.attempt_solutions(bigint)',               true,  false,         true,  'is_my_student'),
   ('public.submit_attempt(bigint,text,bigint[],jsonb,jsonb,boolean)', true, false, true, '10 minutes'),
   ('public.sat_is_right(text,integer,text,jsonb)',   false, false,         true,  'sat_spr_correct')
 ),
@@ -105,6 +107,15 @@ checks(area, item, expected, actual, ok) as (
    where (p.schemaname = 'public' or (p.schemaname = 'storage' and p.tablename = 'objects'))
      and (p.schemaname, p.tablename, p.policyname) not in (select sch, tbl, pol from expected_policies)
 
+  -- 7a. Each student belongs to a tutor (09_multi_tutor.sql)
+  union all
+  select 'Column', 'public.profiles.tutor_id', 'present',
+         case when exists (select 1 from information_schema.columns
+                            where table_schema = 'public' and table_name = 'profiles' and column_name = 'tutor_id')
+              then 'present' else 'MISSING' end,
+         exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'profiles' and column_name = 'tutor_id')
+
   -- 7. Answer columns are gone from questions; attempts has results
   union all
   select 'Column', 'public.questions.' || col, 'absent (moved to question_keys)',
@@ -134,14 +145,14 @@ checks(area, item, expected, actual, ok) as (
                    then ', NO search_path' else '' end
            || coalesce(', anon=' || case when f.anon_exec is not null then has_function_privilege('anon', p.oid, 'EXECUTE') end, '')
            || coalesce(', authenticated=' || case when f.auth_exec is not null then has_function_privilege('authenticated', p.oid, 'EXECUTE') end, '')
-           || coalesce(', contains "' || f.marker || '"=' || (position(f.marker in pg_get_functiondef(p.oid)) > 0), '')
+           || coalesce(', contains "' || f.marker || '"=' || (select bool_and(position(m in pg_get_functiondef(p.oid)) > 0) from unnest(string_to_array(f.marker, ' && ')) m), '')
          end,
          p.oid is not null
            and p.prosecdef = f.definer
            and (not p.prosecdef or coalesce(exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'), false))
            and (f.anon_exec is null or has_function_privilege('anon', p.oid, 'EXECUTE') = f.anon_exec)
            and (f.auth_exec is null or has_function_privilege('authenticated', p.oid, 'EXECUTE') = f.auth_exec)
-           and (f.marker is null or position(f.marker in pg_get_functiondef(p.oid)) > 0)
+           and (f.marker is null or (select bool_and(position(m in pg_get_functiondef(p.oid)) > 0) from unnest(string_to_array(f.marker, ' && ')) m))
     from expected_functions f
     left join pg_proc p on p.oid = to_regprocedure(f.sig)
 
@@ -214,15 +225,25 @@ checks(area, item, expected, actual, ok) as (
               'select to_jsonb(s) ->> ''tutor_created'' as v from public.settings s where s.id = 1', false, true, '')))[1]::text
           end as v) tc
 
-  -- 13. Exactly one tutor (a count only, no names)
+  -- 13. At least one tutor, and every student belongs to one (counts only, no names)
   union all
-  select 'Data', 'number of tutors', '1',
+  select 'Data', 'number of tutors', 'at least 1',
          coalesce(nt.v, 'MISSING (no profiles table)'),
-         coalesce(nt.v = '1', false)
+         coalesce(nt.v::int >= 1, false)
     from (select case when to_regclass('public.profiles') is not null then
             (xpath('/row/v/text()', query_to_xml(
               'select count(*) as v from public.profiles where role = ''tutor''', false, true, '')))[1]::text
           end as v) nt
+  union all
+  select 'Data', 'students without a tutor', '0',
+         coalesce(ns.v, 'MISSING (no tutor_id column)'),
+         coalesce(ns.v = '0', false)
+    from (select case when exists (select 1 from information_schema.columns
+                                    where table_schema = 'public' and table_name = 'profiles' and column_name = 'tutor_id') then
+            (xpath('/row/v/text()', query_to_xml(
+              'select count(*) as v from public.profiles s where s.role = ''student'' and not exists
+                 (select 1 from public.profiles t where t.id = s.tutor_id and t.role = ''tutor'')', false, true, '')))[1]::text
+          end as v) ns
 )
 select area, item, expected, actual, ok
   from checks

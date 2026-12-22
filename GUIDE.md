@@ -31,7 +31,7 @@ Two rules that matter all the way through:
 3. Click **Create new project** and wait until it says the project is ready
    (a minute or two).
 
-## Step 2. Create the database (8 files, in order)
+## Step 2. Create the database (9 files, in order)
 
 The database is built by the files in the folder **`supabase/setup/`** of the
 repository. Run them **one at a time, in number order**:
@@ -46,8 +46,9 @@ repository. Run them **one at a time, in number order**:
 | 6 | `06_hide_answers.sql` | Answers stay hidden until a student submits; grading happens in the database |
 | 7 | `07_password_min_10.sql` | Passwords need at least 10 characters |
 | 8 | `08_hardening.sql` | Locks roles and permissions |
+| 9 | `09_multi_tutor.sql` | Several tutors possible, each seeing only their own students |
 
-For **each** file, 1 to 8:
+For **each** file, 1 to 9:
 
 1. On GitHub, open the file and click the **Copy raw file** button (two
    overlapping squares, top right of the file).
@@ -191,6 +192,21 @@ As the tutor, on your site:
   can generate one). Give the student their username and password yourself.
 - **Quizzes.** Open quizzes for each student. Students see only the quizzes
   you opened for them, and only their own results.
+
+### A second tutor (optional)
+
+Several tutors can share the site. They share the **questions, answers,
+images, quizzes and settings**, but each tutor sees and manages **only their
+own students** (and those students' results).
+
+1. On the site, the current tutor creates an account for the new tutor like a
+   student (**Students** > **Add student**).
+2. In Supabase > **SQL Editor**, open `supabase/extras/make_tutor.sql`, put
+   that username in block A, and click **Run**. Only the project owner does
+   this; nothing in the site can make someone a tutor.
+3. The new tutor signs out and in again. Students they create are theirs.
+
+Moving a student to another tutor is block B of the same file.
 
 ---
 

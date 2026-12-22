@@ -9,7 +9,7 @@ Function, Supabase settings or anything production needs is added to the
 change log at the end, with what production has to do for it. A step that is
 not in this file is not needed.
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ---
 
@@ -70,6 +70,8 @@ supabase/functions/create-student/
 supabase/config.toml
 scripts/upload-figure-packs.mjs
 ```
+
+(`supabase/extras/` includes `make_tutor.sql`, used to add a second tutor.)
 
 Do **not** take these. They are William's development safeguards and
 point to his test project:
@@ -152,7 +154,7 @@ In the SQL Editor of the live project (or `npx supabase db query
 
 ## 5. Update the database **[LIVE]**
 
-Run every file in `supabase/setup/`, **01 to 08, in number order**, one at a
+Run every file in `supabase/setup/`, **01 to 09, in number order**, one at a
 time. Each must succeed before the next. In the SQL Editor: paste, Run, expect
 "Success". Or:
 
@@ -296,6 +298,26 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-23: two tutors, each with their own students
+
+- New `supabase/setup/09_multi_tutor.sql`: `profiles.tutor_id`; a tutor sees
+  and manages only their own students (profiles, opened quizzes, results,
+  solutions, password resets, deleting). Questions, answers, images, quizzes
+  and settings stay shared. Existing students go to the oldest tutor
+  (Thomas). Changed: `01` (no longer overwrites `delete_student`), `08`
+  (`tutor_id` locked like `role`), `99_check_rules.sql` (at least one tutor,
+  every student has a tutor, new function checks).
+- New `supabase/extras/make_tutor.sql` and `scripts/test-multi-tutor.mjs`.
+  No change to the site's code, the function or Supabase settings.
+- **Production must:**
+  1. Take the changed files (step 2 paths; they include all of the above).
+  2. Run every file of `supabase/setup/`, 01 to 09, in order (step 5); all
+     are safe to run again.
+  3. Run `99_check_rules.sql`: every row `true`.
+  4. To add William as a tutor: Thomas creates his account on the site, then
+     block A of `supabase/extras/make_tutor.sql` in the SQL Editor. Run
+     `99_check_rules.sql` again.
 
 ### 2026-12-23: production is live on this version
 

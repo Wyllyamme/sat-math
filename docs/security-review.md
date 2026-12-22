@@ -43,6 +43,16 @@ Tests for these fixes: `scripts/test-security.mjs`.
 The tables below already describe the fixed rules, except where a finding
 says otherwise.
 
+## Since then: several tutors (2026-12-23)
+
+`supabase/setup/09_multi_tutor.sql` narrows every "Tutor" cell below that
+concerns students: a tutor now reads and manages **only their own students**
+(`profiles.tutor_id`): their profiles, opened quizzes (`access`), results
+(`attempts`), solutions (`attempt_solutions`), password resets and account
+deletion. Questions, answer keys, images, quizzes and settings stay shared by
+all tutors. `tutor_id`, like `role`, cannot be changed through the API.
+Tested by `scripts/test-multi-tutor.mjs`.
+
 ## Who can do what
 
 "Visitor" = signed out (public key only). "Student" and "tutor" = signed in.

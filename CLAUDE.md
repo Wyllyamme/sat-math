@@ -53,7 +53,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
   production, step by step, with a change log. **Keep it current** (see below)
-- `supabase/setup/`: **every** database change, run in number order (01 to 08)
+- `supabase/setup/`: **every** database change, run in number order (01 to 09)
   on an empty or existing project, each safe to re-run:
   - `01_tables_and_rules.sql`: tables, first access rules, helper functions
     (creates only what is missing: never downgrades the later files)
@@ -70,9 +70,18 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
     signs the student out everywhere
   - `08_hardening.sql`: role changes blocked, function permissions, access
     rules for signed-in users only
+  - `09_multi_tutor.sql`: several tutors; `profiles.tutor_id`, each tutor sees
+    and manages only their own students (`is_my_student()`); questions,
+    quizzes, answers, images and settings stay shared. It holds the final
+    versions of `handle_new_user`, `set_student_password`, `delete_student`
+    and `attempt_solutions`: change them there, not in 01/03/06/07
   - `99_check_rules.sql`: read-only check that a project's rules match the
     files: every row must say `ok = true`. Update it whenever a file changes
     the rules
+- `supabase/extras/make_tutor.sql`: make an account a tutor, or move a student
+  to another tutor (SQL Editor, project owner only)
+- `scripts/test-multi-tutor.mjs`: two test tutors cannot see or touch each
+  other's students (test project only)
 - `supabase/extras/import_keep_ids.sql`: optional, only for importing tables
   by CSV with their original ids
 - `supabase/functions/create-student/`: Edge Function that creates students
