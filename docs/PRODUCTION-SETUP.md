@@ -62,11 +62,13 @@ wordlist.js
 GUIDE.md
 BACKUP.md
 docs/PRODUCTION-SETUP.md
+docs/GO-LIVE-COMMANDS.md
 docs/security-review.md
 supabase/setup/
 supabase/extras/
 supabase/functions/create-student/
 supabase/config.toml
+scripts/upload-figure-packs.mjs
 ```
 
 Do **not** take these. They are William's development safeguards and
@@ -78,7 +80,7 @@ point to his test project:
 | `CLAUDE.md` | Rules for William's copy: it forbids touching the live project, which is exactly the job here. Thomas's repo keeps or writes its own |
 | `.claude/settings.json`, `scripts/claude-guard.sh`, `scripts/check-safe.sh`, `.githooks/` | Block every action on the live project |
 | `setup-sat-math.sh` | Sets up William's development copy |
-| `scripts/*.mjs` | Test and seed scripts for the test project only |
+| `scripts/*.mjs` except `upload-figure-packs.mjs` | Test and seed scripts for the test project only |
 
 Do not commit or push yet: the new `app.js` must go live only in step 8.
 
@@ -200,9 +202,11 @@ each image under its key.
    images).
 3. **Upload [LIVE]**: for every key, decode the data URL and upload the bytes
    to bucket `figures`, object name = the key (no folder, no extension),
-   content type = the type of the data URL. Use a short script with
-   `@supabase/supabase-js` and Thomas's **tutor sign-in** (the storage rules
-   let the tutor upload); never the service role key. The tutor's password is
+   content type = the type of the data URL: `scripts/upload-figure-packs.mjs`
+   does this (without `--upload` it only makes the inventory of step 6.1;
+   `supabase/extras/missing_images.sql` then lists what is missing). It uses
+   Thomas's **tutor sign-in** (the storage rules let the tutor upload); never
+   the service role key. The tutor's password is
    typed when asked or read from an environment variable, never saved.
    Upload with `upsert: false`, so a mistake cannot overwrite an image.
    Keep the decoded images in memory or in a temporary folder **outside the
@@ -291,6 +295,14 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-22: go-live commands
+
+- New `docs/GO-LIVE-COMMANDS.md`: every command of steps 1 to 9, in order.
+- New `scripts/upload-figure-packs.mjs` (image inventory and upload, tutor
+  sign-in, refuses a project other than the one in `config.js`) and
+  `supabase/extras/missing_images.sql` (read-only).
+- Production: take the three files (step 2).
 
 ### 2026-12-22: live inventory reviewed
 

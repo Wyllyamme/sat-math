@@ -44,6 +44,11 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
 - `BACKUP.md`: weekly database and image backups, where to keep them, restore
   test checklist. Backups hold minors' data: **never** put one in this repo,
   never read or open a real backup, never restore one into a project you use
+- `docs/GO-LIVE-COMMANDS.md`: the exact commands William runs himself to go
+  live (never run by the assistant). Keep it in step with `PRODUCTION-SETUP.md`
+- `scripts/upload-figure-packs.mjs`: moves images from Thomas's old JSON packs
+  into the bucket. Runs only in Thomas's repo; never run it here or open the packs
+- `supabase/extras/production_inventory.sql`, `missing_images.sql`: read-only
 - `supabase/extras/backup_counts.sql`: read-only row counts to compare a
   backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
