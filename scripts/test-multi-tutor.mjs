@@ -141,6 +141,15 @@ try {
   r = await api(TB, `rest/v1/quizzes?select=id&id=eq.${quiz.id}`);
   check("both tutors share the quizzes", r.body?.length === 1, r.body);
 
+  // Each student sees their own tutor's name, and only that
+  const tutorNameB = (await api(TB, `rest/v1/profiles?select=name&id=eq.${B.user.id}`)).body?.[0]?.name;
+  r = await api(sessB.access_token, "rest/v1/rpc/my_tutor_name", { method: "POST", body: {} });
+  check("tutor B's student sees tutor B's name", r.ok && r.body === tutorNameB, { got: r.body });
+  r = await api(TA, "rest/v1/rpc/my_tutor_name", { method: "POST", body: {} });
+  check("a tutor gets no tutor name", r.ok && r.body === null, r.body);
+  r = await api(sessB.access_token, `rest/v1/profiles?select=name&id=eq.${B.user.id}`);
+  check("the student still cannot read their tutor's profile", Array.isArray(r.body) && r.body.length === 0, r.body);
+
   // Students still see only themselves
   r = await api(sessB.access_token, "rest/v1/profiles?select=id");
   check("a student sees only their own profile", r.body?.length === 1 && r.body[0].id === SB, r.body);

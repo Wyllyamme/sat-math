@@ -154,7 +154,7 @@ In the SQL Editor of the live project (or `npx supabase db query
 
 ## 5. Update the database **[LIVE]**
 
-Run every file in `supabase/setup/`, **01 to 10, in number order**, one at a
+Run every file in `supabase/setup/`, **01 to 11, in number order**, one at a
 time. Each must succeed before the next. In the SQL Editor: paste, Run, expect
 "Success". Or:
 
@@ -301,6 +301,20 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-23: each student sees their own tutor's name
+
+- New `supabase/setup/11_my_tutor_name.sql`: `my_tutor_name()` returns the
+  name of the calling student's tutor (null for a tutor). `app.js` uses it in
+  every text that names the tutor; `TUTOR_NAME` in `config.js` is now only a
+  fallback. `99_check_rules.sql` checks the function;
+  `scripts/test-multi-tutor.mjs` tests it.
+- **Production must, in this order:**
+  1. Run `supabase/setup/11_my_tutor_name.sql` (step 5; 01 to 10 are
+     unchanged and need not be run again).
+  2. Run `99_check_rules.sql`: every row `true`.
+  3. Then publish `app.js` (step 8.3). Before file 11 the new site still
+     works, with `TUTOR_NAME` for everyone.
 
 ### 2026-12-23: "we suggest you work on this"
 

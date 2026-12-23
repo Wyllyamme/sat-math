@@ -7,7 +7,9 @@ const CONF = window.SAT_CONFIG || {};
 const CONFIGURED = CONF.SUPABASE_URL && !/VOTRE-PROJET/.test(CONF.SUPABASE_URL)
                 && CONF.SUPABASE_ANON_KEY && !/COLLER-ICI/.test(CONF.SUPABASE_ANON_KEY);
 const sb = CONFIGURED ? window.supabase.createClient(CONF.SUPABASE_URL, CONF.SUPABASE_ANON_KEY) : null;
-const TUTOR = CONF.TUTOR_NAME || 'your tutor';
+// The student's own tutor's name (my_tutor_name(), set in enter()); this is the fallback.
+const TUTOR_DEFAULT = CONF.TUTOR_NAME || 'your tutor';
+let TUTOR = TUTOR_DEFAULT;
 const DOMAIN = CONF.LOGIN_DOMAIN || 'eleves.satmath.app';
 
 /* ============================================================
@@ -351,6 +353,11 @@ async function enter(user){
   const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   if(error||!data){go('fatal',{msg:error?errMsg(error):'No profile found for this account. Were the files in supabase/setup/ run before creating the account? See GUIDE.md, step 2.'});return;}
   ME=data;
+  TUTOR=TUTOR_DEFAULT;
+  if(ME.role==='student'){
+    const {data:tn,error:te}=await sb.rpc('my_tutor_name');   // 11_my_tutor_name.sql
+    if(te)console.warn('my_tutor_name:',errMsg(te));else if(tn)TUTOR=tn;
+  }
   OPEN=new Set(lsGet(openKey(),[]));
   await loadData();
   RUN=lsGet('satm_run_'+ME.id,null);
@@ -363,7 +370,7 @@ async function enter(user){
 }
 async function signOut(){
   await sb.auth.signOut();
-  ME=null;RUN=null;go('login');
+  ME=null;RUN=null;TUTOR=TUTOR_DEFAULT;go('login');
 }
 
 VIEWS.noconfig=()=>`<div class="card" style="max-width:560px;margin:0 auto">

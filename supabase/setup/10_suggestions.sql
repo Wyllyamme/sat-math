@@ -1,4 +1,4 @@
--- STEP 10 OF 10: run the files in supabase/setup/ in number order, 01 to 10,
+-- STEP 10 OF 11: run the files in supabase/setup/ in number order, 01 to 11,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. "We suggest you work on this": skill mastery, time per
 -- question, the tutor's controls and a log of what was suggested.

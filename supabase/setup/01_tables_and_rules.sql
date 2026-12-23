@@ -1,4 +1,4 @@
--- STEP 1 OF 10: run the files in supabase/setup/ in number order, 01 to 10,
+-- STEP 1 OF 11: run the files in supabase/setup/ in number order, 01 to 11,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. Tables, first access rules, helper functions.
 --

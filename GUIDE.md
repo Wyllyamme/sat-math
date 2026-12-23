@@ -31,7 +31,7 @@ Two rules that matter all the way through:
 3. Click **Create new project** and wait until it says the project is ready
    (a minute or two).
 
-## Step 2. Create the database (10 files, in order)
+## Step 2. Create the database (11 files, in order)
 
 The database is built by the files in the folder **`supabase/setup/`** of the
 repository. Run them **one at a time, in number order**:
@@ -48,8 +48,9 @@ repository. Run them **one at a time, in number order**:
 | 8 | `08_hardening.sql` | Locks roles and permissions |
 | 9 | `09_multi_tutor.sql` | Several tutors possible, each seeing only their own students |
 | 10 | `10_suggestions.sql` | Mastery per skill and the "we suggest you work on this" bubble |
+| 11 | `11_my_tutor_name.sql` | Each student sees their own tutor's name |
 
-For **each** file, 1 to 10:
+For **each** file, 1 to 11:
 
 1. On GitHub, open the file and click the **Copy raw file** button (two
    overlapping squares, top right of the file).

@@ -3,7 +3,7 @@
 -- count of tutors). Paste it into Supabase > SQL Editor and click Run.
 --
 -- Every row is one check. Rows with ok = false come first and are the ones to
--- look at. It describes the state after files 01 to 10 have been run.
+-- look at. It describes the state after files 01 to 11 have been run.
 -- On a project where some files were never run it still works: what is
 -- missing shows up as failed rows instead of an error.
 -- Update it whenever a file in supabase/setup/ changes the rules.
@@ -54,7 +54,8 @@ expected_functions(sig, definer, anon_exec, auth_exec, marker) as (values
   ('public.skill_stats_on_attempt()',                true,  false,         false, 'refresh_skill_stats'),
   ('public.save_attempt_times(bigint,jsonb)',        true,  false,         true,  'student_id = uid && times is null'),
   ('public.log_suggestion(text,text)',               true,  false,         true,  'auth.uid() && role = ''student'''),
-  ('public.suggestion_event(bigint,text,bigint)',    true,  false,         true,  'student_id = uid')
+  ('public.suggestion_event(bigint,text,bigint)',    true,  false,         true,  'student_id = uid'),
+  ('public.my_tutor_name()',                         true,  false,         true,  'auth.uid() && s.tutor_id')
 ),
 checks(area, item, expected, actual, ok) as (
 

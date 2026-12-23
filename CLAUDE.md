@@ -53,7 +53,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
   production, step by step, with a change log. **Keep it current** (see below)
-- `supabase/setup/`: **every** database change, run in number order (01 to 10)
+- `supabase/setup/`: **every** database change, run in number order (01 to 11)
   on an empty or existing project, each safe to re-run:
   - `01_tables_and_rules.sql`: tables, first access rules, helper functions
     (creates only what is missing: never downgrades the later files)
@@ -81,6 +81,9 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
     (`save_attempt_times`), `profiles.suggest_on`/`suggest_skill` (tutor
     controls), `suggestions` log. Read-only for students and tutors. The
     setup loop pattern is `supabase/setup/[01]*.sql` (`0*` misses 10)
+  - `11_my_tutor_name.sql`: `my_tutor_name()`, the student's own tutor's
+    name for the site's texts (`TUTOR` in `app.js`; `TUTOR_NAME` in
+    `config.js` is only the fallback)
   - `99_check_rules.sql`: read-only check that a project's rules match the
     files: every row must say `ok = true`. Update it whenever a file changes
     the rules

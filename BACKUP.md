@@ -157,7 +157,7 @@ the live project first.
    "Troubleshooting notes" in Supabase's
    [restore guide](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
 4. **Rebuild what backups do not hold**: run every file of
-   `supabase/setup/`, 01 to 10, in order, on the new project (`GUIDE.md`
+   `supabase/setup/`, 01 to 11, in order, on the new project (`GUIDE.md`
    step 2, or `npx supabase db query --remote=<new-ref> --yes -f <file>`).
    They are safe on restored data and put back the sign-up trigger, the
    image bucket and its rules.
@@ -188,7 +188,7 @@ Do this **once now**, then **every 3 months**, and after any change to
 
 **Restore** (section 6, steps 2 to 6)
 - [ ] `psql` finished without an error.
-- [ ] Setup files 01 to 10 all succeeded.
+- [ ] Setup files 01 to 11 all succeeded.
 - [ ] Images uploaded; both "missing images" queries return no rows.
 - [ ] Function deployed, settings pushed, sign-up turned off.
 
