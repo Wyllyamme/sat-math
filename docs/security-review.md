@@ -43,6 +43,17 @@ Tests for these fixes: `scripts/test-security.mjs`.
 The tables below already describe the fixed rules, except where a finding
 says otherwise.
 
+## Since then: suggestions version 2 (2026-12-23)
+
+`supabase/setup/12_suggestions_v2.sql`: students can no longer read
+`skill_stats` (tutor of the student only). They get `my_suggestion()`, which
+returns only the skill, its kind, a target level, a number of questions and a
+skill to praise. `tutor_suggestion()` checks `is_my_student`.
+`suggestion_for`, `sat_student_answers` and `sat_overall_ability` cannot be
+called through the API. `sat_ability` and `sat_pick_suggestion` are pure
+calculations on their arguments (and the public `skill_info` weights),
+callable by signed-in users for the tests; they read no student data.
+
 ## Since then: suggestions (2026-12-23)
 
 `supabase/setup/10_suggestions.sql` adds `skill_stats` and `suggestions`:

@@ -53,7 +53,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
   production, step by step, with a change log. **Keep it current** (see below)
-- `supabase/setup/`: **every** database change, run in number order (01 to 11)
+- `supabase/setup/`: **every** database change, run in number order (01 to 12)
   on an empty or existing project, each safe to re-run:
   - `01_tables_and_rules.sql`: tables, first access rules, helper functions
     (creates only what is missing: never downgrades the later files)
@@ -84,6 +84,14 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   - `11_my_tutor_name.sql`: `my_tutor_name()`, the student's own tutor's
     name for the site's texts (`TUTOR` in `app.js`; `TUTOR_NAME` in
     `config.js` is only the fallback)
+  - `12_suggestions_v2.sql`: suggestions v2. Skill level by item response
+    theory (`sat_ability`, 0.9 per earlier day, guessing 0.25 on 4-choice),
+    choice in the database (`sat_pick_suggestion`: pinned, lost under 30%
+    after 6+, SAT weights and prerequisites in `skill_info`, cooldown, spaced
+    review). Students get only `my_suggestion()` (no score) and can no longer
+    read `skill_stats`; tutors get `tutor_suggestion()`. Holds the final
+    `refresh_skill_stats` and `log_suggestion`: change them there, not in 10.
+    `SUG_LOST`/`SUG_LOST_N` in `app.js` must match it
   - `99_check_rules.sql`: read-only check that a project's rules match the
     files: every row must say `ok = true`. Update it whenever a file changes
     the rules

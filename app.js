@@ -244,7 +244,10 @@ async function loadData(){
   D.attempts=attempts;
   // mastery per skill (10_suggestions.sql): own rows, or a tutor's own students.
   // Missing table (file 10 not run yet): the site works, without suggestions.
-  D.stats=await fetchAll('skill_stats',{order:'student_id'}).catch(e=>{console.warn('skill_stats:',errMsg(e));return [];});
+  // tutor: levels per skill of their own students; student: only the database's
+  // suggestion (12_suggestions_v2.sql), never a score. Missing files: no suggestions.
+  D.stats=ME.role==='tutor'?await fetchAll('skill_stats',{order:'student_id'}).catch(e=>{console.warn('skill_stats:',errMsg(e));return [];}):[];
+  await loadSuggestion();
   if(ME.role==='tutor'){
     const [access,profiles,settings,keys]=await Promise.all([
       fetchAll('access',{order:'quiz_id'}),
@@ -594,7 +597,7 @@ const SPECIAL={
    supabase/setup/10_suggestions.sql); this only picks the skill and builds
    a practice set from questions the student can already open.
 ============================================================ */
-const SUG_N=10,SUG_MIN_Q=3,SUG_OK=0.85;
+const SUG_MIN_Q=3,SUG_LOST=0.30,SUG_LOST_N=6;   // same values as 12_suggestions_v2.sql
 const statsOf=sid=>D.stats.filter(s=>s.student_id===sid);
 function poolFor(sid){
   if(ME.role!=='tutor')return accessiblePool();
@@ -602,57 +605,42 @@ function poolFor(sid){
   const ids=new Set(D.quizzes.filter(q=>acc.has(q.id)).flatMap(q=>q.question_ids));
   return [...ids].map(id=>D.Q.get(id)).filter(Boolean);
 }
-/* {skill, source:'tutor'|'auto'|'new', stat, pool} or null.
-   tutor: the skill the tutor pinned; auto: lowest mastery below SUG_OK;
-   new: a skill not practised yet; else the lowest mastery anyway. */
-function suggestionFor(prof){
-  if(!prof||prof.suggest_on===false)return null;
-  const bySkill=new Map();
-  poolFor(prof.id).forEach(q=>{if(!bySkill.has(q.skill))bySkill.set(q.skill,[]);bySkill.get(q.skill).push(q);});
-  const cand=[...bySkill].filter(([,qs])=>qs.length>=SUG_MIN_Q).map(([k])=>k)
-    .sort((a,b)=>SKILL_ORDER.indexOf(a)-SKILL_ORDER.indexOf(b));
-  if(!cand.length)return null;
-  const st=new Map(statsOf(prof.id).map(x=>[x.skill,x]));
-  const mk=(skill,source)=>({skill,source,stat:st.get(skill)||null,pool:bySkill.get(skill)});
-  if(prof.suggest_skill&&cand.includes(prof.suggest_skill))return mk(prof.suggest_skill,'tutor');
-  const done=cand.filter(k=>st.has(k))
-    .sort((a,b)=>Number(st.get(a).mastery)-Number(st.get(b).mastery)||String(st.get(a).last_at).localeCompare(String(st.get(b).last_at)));
-  if(done.length&&Number(st.get(done[0]).mastery)<SUG_OK)return mk(done[0],'auto');
-  const fresh=cand.find(k=>!st.has(k));
-  if(fresh)return mk(fresh,'new');
-  return mk(done[0],'auto');
+/* The database chooses (my_suggestion(), 12_suggestions_v2.sql) and returns
+   {skill, kind:'tutor'|'auto'|'new'|'review', level 0-2, n, praise}: never a
+   score. Kept in D.sug; null when there is nothing to suggest. */
+async function loadSuggestion(){
+  if(!ME||ME.role!=='student'){D.sug=null;return;}
+  const {data,error}=await sb.rpc('my_suggestion');
+  if(error){console.warn('my_suggestion:',errMsg(error));D.sug=null;return;}
+  D.sug=data&&data.skill?data:null;
 }
-/* tutor only: why this skill (with the numbers) */
-function sugReason(sg){
-  if(sg.source==='tutor')return 'Pinned by you.';
-  if(sg.source==='new')return `Not practised yet: ${sg.pool.length} questions open.`;
-  const m=Math.round(100*Number(sg.stat.mastery));
-  return `Weakest skill: mastery ${m}% over ${sg.stat.answered} answer${sg.stat.answered>1?'s':''}.`;
-}
-/* the student's best skill to praise: well mastered, enough answers, not the one suggested */
-function strongSkill(prof,except){
-  return statsOf(prof.id).filter(x=>x.skill!==except&&x.answered>=3&&Number(x.mastery)>=0.7)
-    .sort((a,b)=>Number(b.mastery)-Number(a.mastery)||String(b.last_at).localeCompare(String(a.last_at)))[0]||null;
-}
+const sugPool=sg=>accessiblePool().filter(q=>q.skill===sg.skill);
 /* student wording: encouraging, never a score */
 function sugIntro(sg){
-  const good=strongSkill(ME,sg.skill);
-  const praise=good?`You did great on <b>${esc(skillName(good.skill))}</b>! `:'';
-  if(sg.source==='tutor')return `${praise}${esc(TUTOR)} picked this for you to work on next:`;
-  if(sg.source==='new')return `${praise}Ready for something new? Here's what we think you should try next:`;
+  if(sg.kind==='review')return `Quick refresher! You did great on this a while ago, so let's keep it fresh:`;
+  const praise=sg.praise?`You did great on <b>${esc(skillName(sg.praise))}</b>! `:'';
+  if(sg.kind==='tutor')return `${praise}${esc(TUTOR)} picked this for you to work on next:`;
+  if(sg.kind==='new')return `${praise}Ready for something new? Here's what we think you should try next:`;
   return `${praise}Here's what we think you should work on next:`;
 }
-/* up to SUG_N questions of the skill: last answered wrong first, then never
-   seen, then the rest; nearest to the student's level first; easiest first */
+/* tutor only: why this skill (with the numbers), from tutor_suggestion() */
+function sugReason(sg,st){
+  const pc=st?Math.round(100*Number(st.mastery))+'%':null;
+  if(sg.kind==='tutor')return 'Pinned by you.';
+  if(sg.kind==='new')return 'Not practised yet.';
+  if(sg.kind==='review')return `Refresher of a strong skill (${pc} of Medium questions), last practised ${st?fmtDate(st.last_at):'a while ago'}.`;
+  return `Most SAT points to gain${pc?`: solves ${pc} of Medium questions`:''}.`;
+}
+/* up to sg.n questions of the skill: last answered wrong first, then never
+   seen, then the rest; nearest to the level the database gave; easiest first */
 function suggestionSet(sg){
-  const m=sg.stat?Number(sg.stat.mastery):null;
-  const target=m==null?1:m<0.5?0:m<0.75?1:2;
+  const target=Number.isInteger(sg.level)?sg.level:1;
   const last=new Map();
   D.attempts.filter(a=>a.student_id===ME.id).slice().sort((a,b)=>a.created_at<b.created_at?-1:a.created_at>b.created_at?1:a.id-b.id)
     .forEach(a=>(a.question_ids||[]).forEach(id=>last.set(id,attemptOk(a,id))));
-  const tier=q=>!last.has(q.id)?1:last.get(q.id)?2:0;
+  const tier=sg.kind==='review'?(q=>0):(q=>!last.has(q.id)?1:last.get(q.id)?2:0);
   const gap=q=>Math.abs(LEVELS.indexOf(q.difficulty)-target);
-  return shuffle(sg.pool).sort((a,b)=>tier(a)-tier(b)||gap(a)-gap(b)).slice(0,SUG_N)
+  return shuffle(sugPool(sg)).sort((a,b)=>tier(a)-tier(b)||gap(a)-gap(b)).slice(0,sg.n||10)
     .sort((a,b)=>LEVELS.indexOf(a.difficulty)-LEVELS.indexOf(b.difficulty));
 }
 const SUG_LOG=new Map();   // 'user:skill' -> promise of its suggestions.id, this session
@@ -660,18 +648,18 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 const sugHideKey=()=>'satm_sug_hide_'+ME.id;
 function logSuggestion(sg){
   const k=ME.id+':'+sg.skill;
-  if(!SUG_LOG.has(k))SUG_LOG.set(k,sb.rpc('log_suggestion',{p_skill:sg.skill,p_source:sg.source})
+  if(!SUG_LOG.has(k))SUG_LOG.set(k,sb.rpc('log_suggestion',{p_skill:sg.skill,p_source:sg.kind})
     .then(({data,error})=>{if(error){console.warn('log_suggestion:',errMsg(error));return null;}return data;}));
   return SUG_LOG.get(k);
 }
 function sugEvent(id,ev,attemptId){
-  if(!id)return;
-  sb.rpc('suggestion_event',{p_id:id,p_event:ev,p_attempt_id:attemptId??null})
+  if(!id)return Promise.resolve();
+  return sb.rpc('suggestion_event',{p_id:id,p_event:ev,p_attempt_id:attemptId??null})
     .then(({error})=>{if(error)console.warn('suggestion_event:',errMsg(error));});
 }
 function sugBubble(){
   if(RUN)return '';
-  const sg=suggestionFor(ME);if(!sg)return '';
+  const sg=D.sug;if(!sg||!sugPool(sg).length)return '';
   const h=lsGet(sugHideKey(),null);
   if(h&&h.day===today()&&h.skill===sg.skill)return '';
   logSuggestion(sg);
@@ -679,7 +667,7 @@ function sugBubble(){
     <div class="row between"><div><div class="eyebrow">Your next step</div>
       <div style="font-size:14.5px;margin:4px 0 2px">${sugIntro(sg)}</div>
       <b style="font-size:17px">${esc(skillName(sg.skill))}</b>
-      <div class="tiny muted">${Math.min(SUG_N,sg.pool.length)} questions picked for you.</div></div>
+      <div class="tiny muted">${Math.min(sg.n,sugPool(sg).length)} questions picked for you.</div></div>
     <div class="row"><button class="link" onclick="hideSuggestion('${esc(sg.skill)}')">Not now</button>
       <button class="btn go sm" onclick="go('suggest')">Start</button></div></div></div>`;
 }
@@ -689,23 +677,23 @@ function hideSuggestion(skill){
   render();
 }
 VIEWS.suggest=()=>{
-  const sg=suggestionFor(ME);
-  if(!sg)return `<button class="back" onclick="home()">${I.back} Dashboard</button><div class="empty">No suggestion right now.</div>`;
-  const n=Math.min(SUG_N,sg.pool.length);
+  const sg=D.sug;
+  if(!sg||!sugPool(sg).length)return `<button class="back" onclick="home()">${I.back} Dashboard</button><div class="empty">No suggestion right now.</div>`;
+  const n=Math.min(sg.n,sugPool(sg).length);
   TIMER_ON=false;
   return `<button class="back" onclick="home()">${I.back} Dashboard</button>
     <div class="card" style="max-width:560px"><div class="eyebrow">Suggested for you</div>
       <h2 style="font-size:25px;line-height:1.15">${esc(skillName(sg.skill))}</h2>
       <p style="margin:10px 0 6px">${sugIntro(sg)} <b>${esc(skillName(sg.skill))}</b></p>
-      <p class="muted tiny" style="margin:0 0 20px">${n} questions picked for you: a few to try again, some new ones.</p>
+      <p class="muted tiny" style="margin:0 0 20px">${n} questions picked for you${sg.kind==='review'?'.':': a few to try again, some new ones.'}</p>
       ${timerSwitch(Math.max(5,Math.round(n*1.5)))}
       <button class="btn go wide" style="margin-top:20px" onclick="beginSuggestion()">Start</button></div>`;
 };
 async function beginSuggestion(){
-  const sg=suggestionFor(ME);if(!sg){toast('No suggestion right now.');return;}
+  const sg=D.sug;if(!sg){toast('No suggestion right now.');return;}
   const qs=suggestionSet(sg);
   if(!qs.length){toast('No question available.');return;}
-  startRun('Suggested · '+skillName(sg.skill)+' · '+qs.length+' question'+(qs.length>1?'s':''),null,qs);
+  startRun((sg.kind==='review'?'Refresher · ':'Suggested · ')+skillName(sg.skill)+' · '+qs.length+' question'+(qs.length>1?'s':''),null,qs);
   const id=await logSuggestion(sg);
   if(RUN&&id){RUN.sugId=id;saveRun();}
   sugEvent(id,'started');
@@ -966,9 +954,8 @@ async function submitRun(force){
       const r=await sb.rpc('save_attempt_times',{p_attempt_id:att.id,p_times:times});
       if(r.error)console.warn('save_attempt_times:',errMsg(r.error));else if(r.data)att.times=times;
     }
-    if(sugId)sugEvent(sugId,'submitted',att.id);
-    const st=await fetchAll('skill_stats',{order:'student_id'}).catch(()=>null);
-    if(st)D.stats=st;
+    if(sugId)await sugEvent(sugId,'submitted',att.id);
+    await loadSuggestion();
   })();
   go('attempt',{id:att.id,fresh:true});
 }
@@ -1038,7 +1025,7 @@ function aStudents(){
     const tot=att.reduce((n,a)=>n+a.total,0),ok=att.reduce((n,a)=>n+a.score,0);
     const flags=att.reduce((n,a)=>n+Object.values(a.flags||{}).filter(Boolean).length,0);
     return `<div class="card flat">
-      <div class="row between"><div><h3 style="font-size:19px">${esc(s.name)}</h3>
+      <div class="row between"><div><h3 style="font-size:19px">${esc(s.name)}${statsOf(s.id).some(x=>Number(x.mastery)<SUG_LOST&&x.answered>=SUG_LOST_N)?' <span class="pill bad" style="font-size:11px;vertical-align:middle" title="A skill is under 30% after 6+ answers: see Progress">needs you</span>':''}</h3>
         <div class="tiny muted mono">username: ${esc(s.username)}</div></div>
         <div class="row"><button class="btn ghost sm" onclick="go('student',{id:'${s.id}'})">Progress</button>
           <button class="btn go sm" onclick="go('grant',{id:'${s.id}'})">Open / close quizzes</button></div></div>
@@ -1114,21 +1101,36 @@ function showCredentials(name,user,pw,id){
 /* tutor: the student's suggestion bubble (on/off, pinned skill, what it shows now) */
 function sugPanel(s){
   const skills=[...new Set(poolFor(s.id).map(q=>q.skill))].sort((a,b)=>SKILL_ORDER.indexOf(a)-SKILL_ORDER.indexOf(b));
-  const sg=suggestionFor(s);
   const pinOk=!s.suggest_skill||skills.includes(s.suggest_skill);
+  after(()=>fillSugNow(s.id));
   return `<div class="sect">Suggestion bubble</div><div class="card flat">
     <div class="row between" style="gap:14px;flex-wrap:wrap">
       <div class="switch ${s.suggest_on!==false?'on':''}" style="max-width:320px;padding:9px 12px" onclick="tglSuggest('${s.id}',this)">
         <div class="track"><div class="knob"></div></div><div><b style="font-size:13.5px">Show suggestions</b><div class="tiny muted">"We suggest you work on this" on their dashboard</div></div></div>
       <label class="fld" style="margin:0;min-width:260px"><span class="lb">Skill to suggest</span>
         <select onchange="setSuggestSkill('${s.id}',this.value)">
-          <option value="" ${s.suggest_skill?'':'selected'}>Automatic (weakest skill)</option>
+          <option value="" ${s.suggest_skill?'':'selected'}>Automatic (most to gain)</option>
           ${skills.map(k=>`<option value="${esc(k)}" ${s.suggest_skill===k?'selected':''}>${esc(skillName(k))}</option>`).join('')}
           ${pinOk?'':`<option value="${esc(s.suggest_skill)}" selected>${esc(skillName(s.suggest_skill))} (no quiz open)</option>`}
         </select></label></div>
-    <div class="tiny" style="margin-top:12px">${s.suggest_on===false?'<span class="muted">Turned off.</span>'
-      :sg?`Now suggesting <b>${esc(skillName(sg.skill))}</b>. <span class="muted">${sugReason(sg)} The student sees no score.</span>`
-      :`<span class="muted">Nothing to suggest yet: open quizzes with at least ${SUG_MIN_Q} questions of one skill.</span>`}</div></div>`;
+    <div class="tiny" id="sugnow" style="margin-top:12px"><span class="muted">Loading…</span></div></div>`;
+}
+/* what the database would suggest now, plus the skills that need the tutor */
+async function fillSugNow(id){
+  const el=$('sugnow');if(!el)return;
+  const {data:sg,error}=await sb.rpc('tutor_suggestion',{p_student:id});
+  if(!$('sugnow'))return;
+  if(error){el.innerHTML=`<span class="muted">Suggestions are not set up on this project yet (${esc(errMsg(error))}).</span>`;return;}
+  const st=new Map(statsOf(id).map(x=>[x.skill,x]));
+  const names=a=>(a||[]).map(k=>esc(skillName(k))).join(', ');
+  let h;
+  if(!sg)h='<span class="muted">Student not found.</span>';
+  else if(sg.off)h='<span class="muted">Turned off.</span>';
+  else if(sg.skill)h=`Now suggesting <b>${esc(skillName(sg.skill))}</b>${sg.kind==='review'?' (5-question refresher)':''}. <span class="muted">${sugReason(sg,st.get(sg.skill))} The student sees no score.</span>`;
+  else h=`<span class="muted">Nothing to suggest right now: no open skill with at least ${SUG_MIN_Q} questions that is worth practising.</span>`;
+  if(sg&&sg.lost&&sg.lost.length)h+=`<div style="margin-top:8px;color:var(--red);font-weight:600">Needs you: ${names(sg.lost)}. Under ${Math.round(SUG_LOST*100)}% after ${SUG_LOST_N}+ answers, so never suggested to the student.</div>`;
+  if(sg&&sg.stuck&&sg.stuck.length)h+=`<div style="margin-top:6px;color:var(--amber);font-weight:600">No progress: ${names(sg.stuck)}. Suggested 3+ times with less than 5 points gained.</div>`;
+  el.innerHTML=h;
 }
 async function tglSuggest(id,node){
   const on=!node.classList.contains('on');
@@ -1272,7 +1274,7 @@ VIEWS.student=({id})=>{
     <div class="row between"><div><div class="eyebrow">Progress</div><h2 style="font-size:26px">${esc(s.name)}</h2></div>
       <button class="btn go sm" onclick="go('grant',{id:'${id}'})">Open / close quizzes</button></div>
     ${sugPanel(s)}
-    ${bySkill.length?`<div class="sect">Accuracy by skill</div><table class="grid"><tr><th>Skill</th><th>Answered</th><th>Correct</th><th>%</th><th title="Recent and harder answers count more; see supabase/setup/10_suggestions.sql">Mastery</th><th>Avg time</th></tr>
+    ${bySkill.length?`<div class="sect">Accuracy by skill</div><table class="grid"><tr><th>Skill</th><th>Answered</th><th>Correct</th><th>%</th><th title="Estimated chance of solving a Medium question of this skill (recent sessions and harder questions count more; guessing is allowed for). See supabase/setup/12_suggestions_v2.sql">Medium solved</th><th>Avg time</th></tr>
       ${bySkill.map(x=>{const m=sst.get(x.k),mv=m?Math.round(100*Number(m.mastery)):null;
       return `<tr><td>${esc(skillName(x.k))}</td><td class="n">${x.t}</td><td class="n">${x.ok}</td>
       <td class="n" style="color:${x.ok/x.t>=.8?'var(--green)':x.ok/x.t>=.5?'var(--amber)':'var(--red)'};font-weight:700">${pct(x.ok,x.t)}%</td>

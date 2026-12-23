@@ -60,16 +60,27 @@ async function api(token, pathAndQuery, { method = "GET", body } = {}) {
 }
 const rpc = (t, fn, body) => api(t, `rest/v1/rpc/${fn}`, { method: "POST", body });
 
-// Same formula as refresh_skill_stats() in 10_suggestions.sql (one attempt per skill here).
-function expectedMastery(answers, prior) {
-  // answers: [{ok, difficulty}], most recent first
-  let num = 0, den = 0;
-  answers.forEach((a, rk) => {
-    const w = Math.pow(0.9, rk) * (a.difficulty === "Hard" ? 2 : a.difficulty === "Medium" ? 1.5 : 1);
-    num += w * (a.ok ? 1 : 0); den += w;
-  });
-  return Math.round(((num + 3 * prior) / (den + 3)) * 1000) / 1000;
+// Same model as sat_ability() in 12_suggestions_v2.sql: item response theory,
+// difficulty Easy -1 / Medium 0 / Hard +1, guessing 0.25 on 4-choice questions,
+// weights 0.9 per earlier day (all the same here: one day), normal prior.
+function ability(ys, bs, cs, ws, mu, v) {
+  let th = mu;
+  for (let it = 0; it < 40; it++) {
+    let g = -(th - mu) / v, inf = 1 / v;
+    ys.forEach((y, i) => {
+      let s = 1 / (1 + Math.exp(-(th - bs[i])));
+      s = Math.min(Math.max(s, 1e-9), 1 - 1e-9);
+      const pr = cs[i] + (1 - cs[i]) * s, d = (1 - cs[i]) * s * (1 - s);
+      g += ws[i] * ((y ? 1 : 0) - pr) * d / (pr * (1 - pr));
+      inf += ws[i] * d * d / (pr * (1 - pr));
+    });
+    const step = g / inf;
+    th = Math.min(4, Math.max(-4, th + step));
+    if (Math.abs(step) < 1e-7) break;
+  }
+  return th;
 }
+const DIFF = { Easy: -1, Medium: 0, Hard: 1 };
 
 const made = [];
 try {
@@ -79,7 +90,7 @@ try {
   const QA = quizzes.find((q) => q.title === "[Test] A"), QB = quizzes.find((q) => q.title === "[Test] B");
   if (!QA || !QB) throw new Error('Quizzes "[Test] A" / "[Test] B" not found: run scripts/seed-test-data.mjs first.');
   const allIds = [...QA.question_ids, ...QB.question_ids];
-  const qs = (await api(TA, `rest/v1/questions?select=id,skill,difficulty&id=in.(${allIds.join(",")})`)).body || [];
+  const qs = (await api(TA, `rest/v1/questions?select=id,skill,difficulty,type&id=in.(${allIds.join(",")})`)).body || [];
   const Q = new Map(qs.map((q) => [q.id, q]));
 
   const stamp = Date.now().toString(36);
@@ -107,18 +118,22 @@ try {
   r = await rpc(T1, "submit_attempt", { p_quiz_id: QA.id, p_title: "sg", p_question_ids: ids, p_answers: answers, p_flags: {}, p_timed: false });
   check("student 1 submits an attempt", r.ok, r);
   const att = r.body?.attempt;
-  r = await api(T1, `rest/v1/skill_stats?select=*&student_id=eq.${S1.id}`);
+  r = await api(TA, `rest/v1/skill_stats?select=*&student_id=eq.${S1.id}`);
   const st = r.body || [];
   const skillA = Q.get(ids[0])?.skill;
   const row = st.find((x) => x.skill === skillA);
   check("skill_stats has a row for the attempt's skill", !!row, st);
   if (row && att) {
-    const res = ids.map((id) => ({ ok: !!att.results[id], difficulty: Q.get(id).difficulty }));
+    const res = ids.map((id) => ({ ok: !!att.results[id], b: DIFF[Q.get(id).difficulty], c: Q.get(id).type === "mcq" ? 0.25 : 0 }));
     const right = res.filter((x) => x.ok).length;
     check("answered and correct match the attempt", row.answered === ids.length && row.correct === right, row);
-    // one attempt, one skill: the database ranks its answers in question order
-    const exp = expectedMastery(res, right / ids.length);
-    check("mastery follows the documented formula", Math.abs(Number(row.mastery) - exp) < 0.0015, { db: row.mastery, expected: exp });
+    const ys = res.map((x) => x.ok), bs = res.map((x) => x.b), cs = res.map((x) => x.c), ws = res.map(() => 1);
+    const mu = ability(ys, bs, cs, ws, 0, 1);            // overall level (all answers are this skill)
+    const th = ability(ys, bs, cs, ws, mu, 1);
+    const exp = Math.round(1000 / (1 + Math.exp(-th))) / 1000;
+    check("the level follows the documented model", Math.abs(Number(row.mastery) - exp) < 0.0015 && Math.abs(Number(row.ability) - th) < 0.0015,
+          { db: [row.mastery, row.ability], expected: [exp, th] });
+    check("one day of practice counted", row.sessions === 1, row);
     check("no time known yet", row.avg_seconds === null, row);
   }
 
@@ -134,10 +149,12 @@ try {
   const saved = r.body?.[0]?.times || {};
   check("only valid times of the attempt's questions are kept",
         saved[ids[0]] === 12 && saved[ids[1]] === 30 && !(ids[2] in saved) && Object.keys(saved).length === 2, saved);
-  r = await api(T1, `rest/v1/skill_stats?select=avg_seconds&student_id=eq.${S1.id}&skill=eq.${skillA}`);
+  r = await api(TA, `rest/v1/skill_stats?select=avg_seconds&student_id=eq.${S1.id}&skill=eq.${skillA}`);
   check("the average time is recalculated", Number(r.body?.[0]?.avg_seconds) === 21, r.body);
 
   // --- who can read the stats
+  r = await api(T1, `rest/v1/skill_stats?select=skill&student_id=eq.${S1.id}`);
+  check("a student cannot read their own levels", Array.isArray(r.body) && r.body.length === 0, r.body);
   r = await api(T2, `rest/v1/skill_stats?select=skill&student_id=eq.${S1.id}`);
   check("another student cannot read student 1's mastery", Array.isArray(r.body) && r.body.length === 0, r.body);
   r = await api(TA, `rest/v1/skill_stats?select=skill&student_id=eq.${S1.id}`);
@@ -186,6 +203,93 @@ try {
   r = await api(T1, `rest/v1/profiles?id=eq.${S1.id}`, { method: "PATCH", body: { suggest_on: true, suggest_skill: null } });
   const prof = (await api(TA, `rest/v1/profiles?select=suggest_on,suggest_skill&id=eq.${S1.id}`)).body?.[0];
   check("the student cannot change them", prof?.suggest_on === false && prof?.suggest_skill === "nleq", { patch: r.status, prof });
+
+  // --- the choice, for a real student (S2: no attempts; [Test] A = 3 questions of one skill)
+  r = await rpc(T2, "my_suggestion", {});
+  const sg = r.body;
+  check("a new student gets a 'new' suggestion of 10 questions", r.ok && sg?.kind === "new" && sg?.n === 10 && sg?.skill === skillA, r);
+  check("the student's suggestion carries no score",
+        !!sg && Object.keys(sg).every((k) => ["skill", "kind", "level", "n", "praise"].includes(k)), sg);
+  r = await rpc(TA, "tutor_suggestion", { p_student: S2.id });
+  check("their tutor gets the same choice, with lost and stuck lists",
+        r.ok && r.body?.skill === sg?.skill && Array.isArray(r.body?.lost) && Array.isArray(r.body?.stuck), r);
+  r = await rpc(TB, "tutor_suggestion", { p_student: S2.id });
+  check("another tutor cannot ask for it", !r.ok, r);
+  r = await rpc(T2, "tutor_suggestion", { p_student: S2.id });
+  check("a student cannot ask for the tutor's version", !r.ok, r);
+  r = await rpc(T2, "suggestion_for", { p_student: S2.id });
+  check("nobody calls suggestion_for directly", !r.ok, r);
+  await api(TA, `rest/v1/profiles?id=eq.${S2.id}`, { method: "PATCH", body: { suggest_skill: skillA } });
+  r = await rpc(T2, "my_suggestion", {});
+  check("a pinned skill comes first", r.body?.kind === "tutor" && r.body?.skill === skillA, r.body);
+  await api(TA, `rest/v1/profiles?id=eq.${S2.id}`, { method: "PATCH", body: { suggest_on: false } });
+  r = await rpc(T2, "my_suggestion", {});
+  check("turned off: no suggestion", r.ok && r.body === null, r);
+  r = await rpc(T2, "log_suggestion", { p_skill: skillA, p_source: "review" });
+  check("a review can be logged", r.ok && Number.isInteger(r.body), r);
+
+  // --- the choice, on made-up histories (sat_pick_suggestion is a pure calculation)
+  const day = 86400000, now = Date.now(), ago = (d) => new Date(now - d * day).toISOString();
+  const S = (skill, p, answered, d) => ({ skill, p, answered, last_at: ago(d) });
+  const L = (skill, source, d, mastery, ratio = 0.5) => ({ skill, source, shown_at: ago(d), mastery, submitted: true, ratio });
+  const pick = async (stats, open, log = [], pinned = null, prior = 0.5) =>
+    (await rpc(TA, "sat_pick_suggestion", { p_stats: stats, p_open: open, p_pinned: pinned, p_log: log, p_prior: prior, p_now: new Date(now).toISOString() })).body;
+  let x = await pick([S("lin1", 0.2, 8, 1)], { lin1: 10, pct: 10 });
+  check("a lost skill (under 30% after 6+ answers) is never suggested, and is listed for the tutor", x?.skill === "pct" && x?.lost?.includes("lin1"), x);
+  x = await pick([S("lin1", 0.2, 5, 1), S("pct", 0.6, 5, 1)], { lin1: 10, pct: 10 });
+  check("…but under 6 answers it is not called lost yet", !x?.lost?.includes("lin1"), x);
+  x = await pick([S("lin1", 0.5, 5, 1), S("pct", 0.5, 5, 1)], { lin1: 10, pct: 10 });
+  check("same level: the skill worth more SAT points wins", x?.skill === "lin1" && x?.kind === "auto", x);
+  x = await pick([S("lin1", 0.5, 5, 1), S("eqex", 0.9, 5, 1)], { lin1: 10, eqex: 10 });
+  check("a skill at 80%+ is not practised as a weakness", x?.skill === "lin1", x);
+  x = await pick([S("linf", 0.5, 5, 1), S("lin2", 0.55, 5, 1)], { linf: 10, lin2: 10 });
+  check("a weak prerequisite comes first", x?.skill === "lin2", x);
+  x = await pick([S("linf", 0.5, 5, 1), S("lin2", 0.7, 5, 1)], { linf: 10, lin2: 10 });
+  check("…not when the prerequisite is at 60%+", x?.skill === "linf", x);
+  x = await pick([S("linf", 0.5, 5, 1)], { linf: 10, lin2: 2 });
+  check("…not when the prerequisite has under 3 questions open", x?.skill === "linf", x);
+  x = await pick([S("lin1", 0.52, 9, 0.2), S("pct", 0.5, 5, 1)], { lin1: 10, pct: 10 }, [L("lin1", "auto", 1, 0.5), L("lin1", "auto", 0.3, 0.51)]);
+  check("cooldown: twice the same skill with no gain, another one is suggested", x?.skill === "pct", x);
+  x = await pick([S("lin1", 0.6, 9, 0.2), S("pct", 0.5, 5, 1)], { lin1: 10, pct: 10 }, [L("lin1", "auto", 1, 0.5), L("lin1", "auto", 0.3, 0.55)]);
+  check("…no cooldown when it gained 5+ points", x?.skill === "lin1", x);
+  x = await pick([S("lin1", 0.52, 9, 3), S("pct", 0.5, 5, 1)], { lin1: 10, pct: 10 }, [L("lin1", "auto", 5, 0.5), L("lin1", "auto", 3, 0.51)]);
+  check("…no cooldown after 2 days", x?.skill === "lin1", x);
+  x = await pick([S("lin1", 0.52, 12, 1)], { lin1: 10 }, [L("lin1", "auto", 9, 0.5), L("lin1", "auto", 6, 0.5), L("lin1", "auto", 3, 0.51)]);
+  check("3+ suggestions with no gain: listed as 'no progress' for the tutor", x?.stuck?.includes("lin1"), x);
+  x = await pick([S("pct", 0.9, 6, 30), S("lin1", 0.5, 5, 1)], { lin1: 10, pct: 10 });
+  check("a strong skill untouched for 21+ days gets a 5-question refresher", x?.skill === "pct" && x?.kind === "review" && x?.n === 5, x);
+  x = await pick([S("pct", 0.9, 6, 15), S("lin1", 0.5, 5, 1)], { lin1: 10, pct: 10 });
+  check("…not before 21 days", x?.skill === "lin1", x);
+  x = await pick([S("pct", 0.9, 6, 30), S("lin1", 0.5, 5, 1)], { lin1: 10, pct: 10 }, [L("pct", "review", 30, 0.9, 1)]);
+  check("…after a good review, the next one waits 42 days", x?.skill === "lin1", x);
+  x = await pick([S("pct", 0.9, 6, 30), S("lin1", 0.5, 5, 1)], { lin1: 10, pct: 10 }, [L("lin1", "auto", 3, 0.5), L("var1", "review", 2, 0.9, 0.5)]);
+  check("…at most 1 suggestion in 4 is a review", x?.skill === "lin1", x);
+  x = await pick([S("pct", 0.9, 6, 30), S("lin1", 0.9, 6, 1)], { lin1: 10, pct: 10 }, [L("var1", "review", 2, 0.9, 0.5)]);
+  check("…unless nothing else is worth suggesting", x?.skill === "pct" && x?.kind === "review", x);
+  x = await pick([S("lin1", 0.9, 6, 1)], { lin1: 10 });
+  check("everything strong and recent: nothing to suggest", x?.skill === null, x);
+  x = await pick([S("lin1", 0.5, 5, 1), S("pct", 0.85, 6, 1)], { lin1: 10, pct: 10 });
+  check("the student is praised for a strong skill", x?.praise === "pct", x);
+  x = await pick([S("lin1", 0.4, 5, 1)], { lin1: 10, pct: 10 }, [], "pct");
+  check("the tutor's pin wins over everything", x?.skill === "pct" && x?.kind === "tutor", x);
+  x = await pick([], { lin1: 2 });
+  check("a skill with under 3 open questions is never suggested", x?.skill === null, x);
+
+  // --- the model (sat_ability), on made-up answers
+  const ab = async (y, b, c) => (await rpc(TA, "sat_ability", { p_y: [y], p_b: [b], p_c: [c], p_w: [1], p_mu: 0, p_var: 1 })).body;
+  const easyMiss = await ab(false, -1, 0), hardMiss = await ab(false, 1, 0);
+  check("missing an Easy question costs more than missing a Hard one", easyMiss < hardMiss, { easyMiss, hardMiss });
+  const easyHit = await ab(true, -1, 0), hardHit = await ab(true, 1, 0);
+  check("getting a Hard question right is worth more than an Easy one", hardHit > easyHit, { easyHit, hardHit });
+  const mcqHit = await ab(true, 0, 0.25), sprHit = await ab(true, 0, 0);
+  check("a right multiple-choice answer counts less than a right free-response one (guessing)", mcqHit < sprHit, { mcqHit, sprHit });
+  const exp1 = ability([true], [1], [0], [1], 0, 1);
+  check("the database and the reference model agree", Math.abs(hardHit - exp1) < 1e-4, { db: hardHit, js: exp1 });
+  // an older hit (weight 0.9) and a recent miss (weight 1): the miss counts more
+  r = await rpc(TA, "sat_ability", { p_y: [true, false], p_b: [0, 0], p_c: [0, 0], p_w: [0.9, 1], p_mu: 0, p_var: 1 });
+  const rev = await rpc(TA, "sat_ability", { p_y: [true, false], p_b: [0, 0], p_c: [0, 0], p_w: [1, 0.9], p_mu: 0, p_var: 1 });
+  check("an older session weighs less (0.9): a recent miss outweighs an older hit, and the other way round",
+        r.body < 0 && rev.body > 0 && Math.abs(r.body + rev.body) < 1e-6, { recentMiss: r.body, recentHit: rev.body });
 
   // --- deleting an attempt recalculates; deleting a student still works
   r = await api(TA, `rest/v1/attempts?id=eq.${att?.id}`, { method: "DELETE" });

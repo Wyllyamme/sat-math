@@ -1,4 +1,4 @@
--- STEP 11 OF 11: run the files in supabase/setup/ in number order, 01 to 11,
+-- STEP 11 OF 12: run the files in supabase/setup/ in number order, 01 to 12,
 -- then 99_check_rules.sql. Works on an empty project and on an existing one;
 -- safe to run again. A student sees their OWN tutor's name.
 --

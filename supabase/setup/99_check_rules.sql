@@ -3,7 +3,7 @@
 -- count of tutors). Paste it into Supabase > SQL Editor and click Run.
 --
 -- Every row is one check. Rows with ok = false come first and are the ones to
--- look at. It describes the state after files 01 to 11 have been run.
+-- look at. It describes the state after files 01 to 12 have been run.
 -- On a project where some files were never run it still works: what is
 -- missing shows up as failed rows instead of an error.
 -- Update it whenever a file in supabase/setup/ changes the rules.
@@ -11,7 +11,7 @@ with
 expected_tables(t) as (values
   ('public.profiles'), ('public.questions'), ('public.quizzes'), ('public.access'),
   ('public.attempts'), ('public.settings'), ('public.question_keys'), ('public.signup_tickets'),
-  ('public.skill_stats'), ('public.suggestions')
+  ('public.skill_stats'), ('public.suggestions'), ('public.skill_info')
 ),
 expected_policies(sch, tbl, pol, cmd) as (values
   ('public',  'profiles',      'profiles_read',       'SELECT'),
@@ -29,6 +29,7 @@ expected_policies(sch, tbl, pol, cmd) as (values
   ('public',  'question_keys', 'question_keys_tutor', 'ALL'),
   ('public',  'skill_stats',   'skill_stats_read',    'SELECT'),
   ('public',  'suggestions',   'suggestions_read',    'SELECT'),
+  ('public',  'skill_info',    'skill_info_read',     'SELECT'),
   ('storage', 'objects',       'figures_read',        'SELECT'),
   ('storage', 'objects',       'figures_insert',      'INSERT'),
   ('storage', 'objects',       'figures_update',      'UPDATE'),
@@ -50,12 +51,21 @@ expected_functions(sig, definer, anon_exec, auth_exec, marker) as (values
   ('public.attempt_solutions(bigint)',               true,  false,         true,  'is_my_student'),
   ('public.submit_attempt(bigint,text,bigint[],jsonb,jsonb,boolean)', true, false, true, '10 minutes'),
   ('public.sat_is_right(text,integer,text,jsonb)',   false, false,         true,  'sat_spr_correct'),
-  ('public.refresh_skill_stats(uuid)',               true,  false,         false, 'skill_stats'),
+  ('public.refresh_skill_stats(uuid)',               true,  false,         false, 'sat_ability && sat_overall_ability'),
   ('public.skill_stats_on_attempt()',                true,  false,         false, 'refresh_skill_stats'),
   ('public.save_attempt_times(bigint,jsonb)',        true,  false,         true,  'student_id = uid && times is null'),
-  ('public.log_suggestion(text,text)',               true,  false,         true,  'auth.uid() && role = ''student'''),
+  ('public.log_suggestion(text,text)',               true,  false,         true,  'auth.uid() && role = ''student'' && ''review'''),
   ('public.suggestion_event(bigint,text,bigint)',    true,  false,         true,  'student_id = uid'),
-  ('public.my_tutor_name()',                         true,  false,         true,  'auth.uid() && s.tutor_id')
+  ('public.my_tutor_name()',                         true,  false,         true,  'auth.uid() && s.tutor_id'),
+  ('public.sat_ability(boolean[],double precision[],double precision[],double precision[],double precision,double precision)',
+                                                     false, false,         true,  'p_c[i]'),
+  ('public.sat_student_answers(uuid)',               false, false,         false, 'question_ids'),
+  ('public.sat_overall_ability(uuid)',               false, false,         false, 'sat_ability'),
+  ('public.sat_pick_suggestion(jsonb,jsonb,text,jsonb,double precision,timestamp with time zone)',
+                                                     false, false,         true,  '0.30 && 0.60 && 0.80 && 21 days'),
+  ('public.suggestion_for(uuid)',                    true,  false,         false, 'sat_pick_suggestion'),
+  ('public.my_suggestion()',                         true,  false,         true,  'suggestion_for(auth.uid())'),
+  ('public.tutor_suggestion(uuid)',                  true,  false,         true,  'is_my_student')
 ),
 checks(area, item, expected, actual, ok) as (
 
@@ -133,7 +143,8 @@ checks(area, item, expected, actual, ok) as (
               then 'present' else 'MISSING' end,
          exists (select 1 from information_schema.columns
                   where table_schema = 'public' and table_name = split_part(c, '.', 2) and column_name = split_part(c, '.', 3))
-    from unnest(array['public.attempts.times', 'public.profiles.suggest_on', 'public.profiles.suggest_skill']) c
+    from unnest(array['public.attempts.times', 'public.profiles.suggest_on', 'public.profiles.suggest_skill',
+                      'public.skill_stats.ability', 'public.skill_stats.sessions']) c
 
   -- 7c. Signed-in users may only READ skill_stats and suggestions (the database writes them)
   union all
@@ -149,7 +160,16 @@ checks(area, item, expected, actual, ok) as (
            and not (has_table_privilege('authenticated', to_regclass(t), 'INSERT')
                  or has_table_privilege('authenticated', to_regclass(t), 'UPDATE')
                  or has_table_privilege('authenticated', to_regclass(t), 'DELETE'))
-    from unnest(array['public.skill_stats', 'public.suggestions']) t
+    from unnest(array['public.skill_stats', 'public.suggestions', 'public.skill_info']) t
+
+  -- 7d. Students cannot read their own levels (12): the policy names is_my_student only
+  union all
+  select 'Policy', 'public.skill_stats / skill_stats_read', 'tutor of the student only',
+         coalesce((select case when p.qual like '%is_my_student%' and p.qual not like '%auth.uid()%'
+                               then 'tutor of the student only' else 'ALSO OTHERS: ' || p.qual end
+                     from pg_policies p where p.schemaname = 'public' and p.tablename = 'skill_stats' and p.policyname = 'skill_stats_read'), 'MISSING'),
+         coalesce((select p.qual like '%is_my_student%' and p.qual not like '%auth.uid()%'
+                     from pg_policies p where p.schemaname = 'public' and p.tablename = 'skill_stats' and p.policyname = 'skill_stats_read'), false)
 
   -- 7. Answer columns are gone from questions; attempts has results
   union all

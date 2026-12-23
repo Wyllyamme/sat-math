@@ -154,7 +154,7 @@ In the SQL Editor of the live project (or `npx supabase db query
 
 ## 5. Update the database **[LIVE]**
 
-Run every file in `supabase/setup/`, **01 to 11, in number order**, one at a
+Run every file in `supabase/setup/`, **01 to 12, in number order**, one at a
 time. Each must succeed before the next. In the SQL Editor: paste, Run, expect
 "Success". Or:
 
@@ -301,6 +301,34 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-23: suggestions version 2
+
+- New `supabase/setup/12_suggestions_v2.sql`:
+  - skill level by item response theory (`sat_ability`): Easy/Medium/Hard
+    difficulty, 25% guessing on 4-choice questions, each earlier day of
+    practice weighs 10% less; `skill_stats.mastery` is now "chance of solving
+    a Medium question"; new columns `ability`, `sessions`; recalculated for
+    every student when the file runs;
+  - the choice moves into the database (`sat_pick_suggestion`,
+    `my_suggestion`, `tutor_suggestion`): tutor's pin, "lost" skills (under
+    30% after 6+ answers) never suggested, SAT weights and prerequisites
+    (new table `skill_info`), cooldown, 5-question spaced reviews;
+  - students can no longer read `skill_stats`; `log_suggestion` accepts
+    `review`.
+- `app.js`: the box uses `my_suggestion()` and has a refresher wording; the
+  tutor's Progress page shows the database's choice, "Needs you" and "No
+  progress" lines and a "Medium solved" column; "needs you" badge on the
+  Students list.
+- `99_check_rules.sql` checks all of it; `scripts/test-suggestions.mjs` tests
+  the model and every rule on made-up histories.
+- **Production must, in this order:**
+  1. Run `supabase/setup/12_suggestions_v2.sql` (01 to 11 unchanged).
+  2. Run `99_check_rules.sql`: every row `true`.
+  3. Then publish `app.js` (step 8.3), right after step 2. Until then the
+     old `app.js` still works but, unable to read `skill_stats`, treats every
+     skill as "new" in its box. The new `app.js` without file 12 shows no
+     box. Nothing breaks either way.
 
 ### 2026-12-23: each student sees their own tutor's name
 
