@@ -3,14 +3,15 @@
 -- count of tutors). Paste it into Supabase > SQL Editor and click Run.
 --
 -- Every row is one check. Rows with ok = false come first and are the ones to
--- look at. It describes the state after files 01 to 09 have been run.
+-- look at. It describes the state after files 01 to 10 have been run.
 -- On a project where some files were never run it still works: what is
 -- missing shows up as failed rows instead of an error.
 -- Update it whenever a file in supabase/setup/ changes the rules.
 with
 expected_tables(t) as (values
   ('public.profiles'), ('public.questions'), ('public.quizzes'), ('public.access'),
-  ('public.attempts'), ('public.settings'), ('public.question_keys'), ('public.signup_tickets')
+  ('public.attempts'), ('public.settings'), ('public.question_keys'), ('public.signup_tickets'),
+  ('public.skill_stats'), ('public.suggestions')
 ),
 expected_policies(sch, tbl, pol, cmd) as (values
   ('public',  'profiles',      'profiles_read',       'SELECT'),
@@ -26,6 +27,8 @@ expected_policies(sch, tbl, pol, cmd) as (values
   ('public',  'settings',      'settings_read',       'SELECT'),
   ('public',  'settings',      'settings_write',      'UPDATE'),
   ('public',  'question_keys', 'question_keys_tutor', 'ALL'),
+  ('public',  'skill_stats',   'skill_stats_read',    'SELECT'),
+  ('public',  'suggestions',   'suggestions_read',    'SELECT'),
   ('storage', 'objects',       'figures_read',        'SELECT'),
   ('storage', 'objects',       'figures_insert',      'INSERT'),
   ('storage', 'objects',       'figures_update',      'UPDATE'),
@@ -46,7 +49,12 @@ expected_functions(sig, definer, anon_exec, auth_exec, marker) as (values
   ('public.can_read_figure(text)',                   true,  false,         true,  'public.access'),
   ('public.attempt_solutions(bigint)',               true,  false,         true,  'is_my_student'),
   ('public.submit_attempt(bigint,text,bigint[],jsonb,jsonb,boolean)', true, false, true, '10 minutes'),
-  ('public.sat_is_right(text,integer,text,jsonb)',   false, false,         true,  'sat_spr_correct')
+  ('public.sat_is_right(text,integer,text,jsonb)',   false, false,         true,  'sat_spr_correct'),
+  ('public.refresh_skill_stats(uuid)',               true,  false,         false, 'skill_stats'),
+  ('public.skill_stats_on_attempt()',                true,  false,         false, 'refresh_skill_stats'),
+  ('public.save_attempt_times(bigint,jsonb)',        true,  false,         true,  'student_id = uid && times is null'),
+  ('public.log_suggestion(text,text)',               true,  false,         true,  'auth.uid() && role = ''student'''),
+  ('public.suggestion_event(bigint,text,bigint)',    true,  false,         true,  'student_id = uid')
 ),
 checks(area, item, expected, actual, ok) as (
 
@@ -115,6 +123,32 @@ checks(area, item, expected, actual, ok) as (
               then 'present' else 'MISSING' end,
          exists (select 1 from information_schema.columns
                   where table_schema = 'public' and table_name = 'profiles' and column_name = 'tutor_id')
+
+  -- 7b. Suggestions (10_suggestions.sql): new columns
+  union all
+  select 'Column', c, 'present',
+         case when exists (select 1 from information_schema.columns
+                            where table_schema = 'public' and table_name = split_part(c, '.', 2) and column_name = split_part(c, '.', 3))
+              then 'present' else 'MISSING' end,
+         exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = split_part(c, '.', 2) and column_name = split_part(c, '.', 3))
+    from unnest(array['public.attempts.times', 'public.profiles.suggest_on', 'public.profiles.suggest_skill']) c
+
+  -- 7c. Signed-in users may only READ skill_stats and suggestions (the database writes them)
+  union all
+  select 'Grant', 'authenticated on ' || t, 'SELECT only',
+         case when to_regclass(t) is null then 'MISSING'
+              else coalesce(nullif(concat_ws(',',
+                case when has_table_privilege('authenticated', to_regclass(t), 'SELECT') then 'SELECT' end,
+                case when has_table_privilege('authenticated', to_regclass(t), 'INSERT') then 'INSERT' end,
+                case when has_table_privilege('authenticated', to_regclass(t), 'UPDATE') then 'UPDATE' end,
+                case when has_table_privilege('authenticated', to_regclass(t), 'DELETE') then 'DELETE' end), ''), 'none') end,
+         to_regclass(t) is not null
+           and has_table_privilege('authenticated', to_regclass(t), 'SELECT')
+           and not (has_table_privilege('authenticated', to_regclass(t), 'INSERT')
+                 or has_table_privilege('authenticated', to_regclass(t), 'UPDATE')
+                 or has_table_privilege('authenticated', to_regclass(t), 'DELETE'))
+    from unnest(array['public.skill_stats', 'public.suggestions']) t
 
   -- 7. Answer columns are gone from questions; attempts has results
   union all
@@ -185,7 +219,8 @@ checks(area, item, expected, actual, ok) as (
          coalesce((select t.tgenabled <> 'D' and t.tgfoid = to_regprocedure(e.fn)
                      from pg_trigger t where t.tgrelid = to_regclass(e.tbl) and t.tgname = e.trg), false)
     from (values ('public.profiles', 'protect_profile_columns', 'public.protect_profile_columns()'),
-                 ('public.settings', 'protect_settings_columns', 'public.protect_settings_columns()')) e(tbl, trg, fn)
+                 ('public.settings', 'protect_settings_columns', 'public.protect_settings_columns()'),
+                 ('public.attempts', 'skill_stats_on_attempt', 'public.skill_stats_on_attempt()')) e(tbl, trg, fn)
 
   -- 10. Sign-up trigger
   union all

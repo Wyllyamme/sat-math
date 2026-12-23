@@ -154,12 +154,12 @@ In the SQL Editor of the live project (or `npx supabase db query
 
 ## 5. Update the database **[LIVE]**
 
-Run every file in `supabase/setup/`, **01 to 09, in number order**, one at a
+Run every file in `supabase/setup/`, **01 to 10, in number order**, one at a
 time. Each must succeed before the next. In the SQL Editor: paste, Run, expect
 "Success". Or:
 
 ```bash
-for f in supabase/setup/0*.sql; do
+for f in supabase/setup/[01]*.sql; do
   npx supabase db query --remote=<live-ref> --yes -f "$f" || break
 done
 ```
@@ -173,6 +173,9 @@ Notes:
   answers.
 - File 03 sees that a tutor exists and closes the "first tutor" sign-up for
   good.
+- File 10 fills `skill_stats` from the attempts that already exist.
+- The pattern `[01]*.sql` takes 01 to 10 in order and leaves out
+  `99_check_rules.sql`. (The older `0*.sql` would miss file 10.)
 - If a file fails: stop. Do not run the next ones. Every file is safe to run
   again once the cause is fixed. Report the error.
 
@@ -298,6 +301,37 @@ every 3 months (section 7).
 Newest first. Each entry says what changed in the fork and what production
 must do. Steps above always describe the full current procedure; this list
 says what is new since an earlier run.
+
+### 2026-12-23: "we suggest you work on this"
+
+- New `supabase/setup/10_suggestions.sql`:
+  - `skill_stats`: mastery per student and skill, recalculated by a trigger
+    on `attempts` (formula at the top of the file); filled for existing
+    attempts when the file runs;
+  - `attempts.times` and `save_attempt_times()`: seconds each question was
+    on screen, saved once by the student after submitting;
+  - `profiles.suggest_on` / `suggest_skill`: the tutor turns the bubble off
+    or pins a skill (own students only);
+  - `suggestions` log, `log_suggestion()`, `suggestion_event()`.
+  Students and tutors can only read these tables, with the same separation
+  as 09.
+- `app.js`: the bubble on the student's dashboard (a practice set of up to
+  10 questions on the weakest skill, from quizzes already open to them),
+  time on screen per question, and a "Suggestion bubble" section plus
+  Mastery and Avg time columns on the tutor's Progress page.
+- `99_check_rules.sql`: the new tables, policies, functions, columns and
+  trigger. New test `scripts/test-suggestions.mjs`.
+- The setup loop pattern is now `supabase/setup/[01]*.sql` (step 5);
+  `0*.sql` would skip file 10.
+- **Production must, in this order:**
+  1. Take the changed files (step 2 paths: `app.js`, `supabase/setup/`,
+     docs).
+  2. Run every file of `supabase/setup/`, 01 to 10, with the new loop
+     pattern (step 5). **Before** publishing `app.js`: the new site needs
+     file 10 for the bubble (without it, it works but shows no bubble).
+  3. Run `99_check_rules.sql`: every row `true`.
+  4. Commit and push the files to Thomas's `main` (step 8.3 only; nothing
+     else of step 8).
 
 ### 2026-12-23: two tutors, each with their own students
 

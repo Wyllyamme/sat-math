@@ -117,7 +117,7 @@ From here the old site stops working until step 8.
 
 ```bash
 cd "$WORK/thomas-site"
-for f in supabase/setup/0*.sql; do
+for f in supabase/setup/[01]*.sql; do
   echo "== $f"
   npx supabase db query --remote=$LIVE_REF --yes -f "$f" || { echo "STOP: $f failed"; break; }
 done

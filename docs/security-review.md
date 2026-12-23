@@ -43,6 +43,17 @@ Tests for these fixes: `scripts/test-security.mjs`.
 The tables below already describe the fixed rules, except where a finding
 says otherwise.
 
+## Since then: suggestions (2026-12-23)
+
+`supabase/setup/10_suggestions.sql` adds `skill_stats` and `suggestions`:
+readable by the student (own rows) and by their own tutor, writable by
+nobody through the API (only the database's trigger and the functions
+`save_attempt_times`, `log_suggestion`, `suggestion_event`, which act only on
+the caller's own rows). `profiles.suggest_on` and `suggest_skill` follow the
+existing profile rules (own tutor only). Time per question is saved once,
+within 30 minutes, only for the attempt's questions, 0 to 7200 s. Tested by
+`scripts/test-suggestions.mjs`.
+
 ## Since then: several tutors (2026-12-23)
 
 `supabase/setup/09_multi_tutor.sql` narrows every "Tutor" cell below that

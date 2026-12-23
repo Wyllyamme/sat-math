@@ -53,7 +53,7 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
   backup with its restore
 - `docs/PRODUCTION-SETUP.md`: how Thomas (or his agent) puts this version into
   production, step by step, with a change log. **Keep it current** (see below)
-- `supabase/setup/`: **every** database change, run in number order (01 to 09)
+- `supabase/setup/`: **every** database change, run in number order (01 to 10)
   on an empty or existing project, each safe to re-run:
   - `01_tables_and_rules.sql`: tables, first access rules, helper functions
     (creates only what is missing: never downgrades the later files)
@@ -75,11 +75,19 @@ Continue only if the first command says `SAFE`. Then open http://localhost:8000
     quizzes, answers, images and settings stay shared. It holds the final
     versions of `handle_new_user`, `set_student_password`, `delete_student`
     and `attempt_solutions`: change them there, not in 01/03/06/07
+  - `10_suggestions.sql`: "we suggest you work on this". `skill_stats`
+    (mastery per student and skill, recalculated by a trigger on `attempts`;
+    the formula lives only there, `app.js` just reads it), `attempts.times`
+    (`save_attempt_times`), `profiles.suggest_on`/`suggest_skill` (tutor
+    controls), `suggestions` log. Read-only for students and tutors. The
+    setup loop pattern is `supabase/setup/[01]*.sql` (`0*` misses 10)
   - `99_check_rules.sql`: read-only check that a project's rules match the
     files: every row must say `ok = true`. Update it whenever a file changes
     the rules
 - `supabase/extras/make_tutor.sql`: make an account a tutor, or move a student
   to another tutor (SQL Editor, project owner only)
+- `scripts/test-suggestions.mjs`: mastery formula, time per question, the
+  tutor's suggestion controls and who can read or write what (test project only)
 - `scripts/test-multi-tutor.mjs`: two test tutors cannot see or touch each
   other's students (test project only)
 - `supabase/extras/import_keep_ids.sql`: optional, only for importing tables
